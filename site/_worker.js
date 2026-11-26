@@ -33,6 +33,7 @@ function rewriteTarget(path) {
   if (/^\/blog\/rubrique\/[^/]+\/?$/.test(path)) return "/blog";
   if (/^\/blog\/[^/]+\/?$/.test(path)) return "/article";
   if (/^\/page\/[^/]+\/?$/.test(path)) return "/page";
+  if (/^\/services\/[^/]+\/?$/.test(path)) return "/service";
   return null;
 }
 // pages servies telles quelles mais qu'on remplit aussi pour les robots
@@ -259,6 +260,14 @@ async function renderFor(path) {
     if (b && b.posts && b.posts.length) blocks.posts = b.posts.map((p) => `<div class="card"><a href="${U.post(p.slug)}"><h3>${esc(p.title)}</h3></a>${p.excerpt ? `<p>${esc(p.excerpt)}</p>` : ""}</div>`).join("");
     return { blocks, show: b && b.posts && b.posts.length ? ["blogBlock"] : [], ld: [] };
   }
+  m = path.match(/^\/services\/([^/]+)\/?$/);
+  if (m) {
+    const slug = decodeURIComponent(m[1]);
+    const d = await api({ action: "service", slug }); const p = d && d.service;
+    if (!p) return null;
+    return { type: "service", title: p.seo_title || p.title, description: cut(plain(p.seo_description || p.short || p.content || p.title), 155),
+      image: abs(p.image_url), url: SITE + "/services/" + encodeURIComponent(p.slug) };
+  }
   return null;
 }
 
@@ -281,7 +290,7 @@ export function injectMeta(html, i) {
     .replace(/<meta\s+property="og:[^"]*"[^>]*>\s*/gi, "")
     .replace(/<meta\s+name="(?:description|twitter:[^"]*)"[^>]*>\s*/gi, "")
     .replace(/<link\s+rel="canonical"[^>]*>\s*/gi, "")
-    .replace(/<title>[^<]*<\/title>/i, `<title>${esc(i.title)} — licenceoff.com</title>`)
+    .replace(/<title>[^<]*<\/title>/i, `<title>${esc(/licenceoff\.com$/.test(i.title) ? i.title : i.title + " — licenceoff.com")}</title>`)
     .replace(/<\/head>/i, tags + "\n</head>");
 }
 
