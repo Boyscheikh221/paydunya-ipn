@@ -1353,6 +1353,28 @@ Deno.serve(async (req) => {
         return json({ result: await deliver(it[0].order_id, true) });
       }
 
+      case "item_key_paste": { // 🔑 clé achetée à la demande chez le fournisseur : l'admin la colle dans la commande → elle entre au stock et part tout de suite chez ce client
+        const { data: it } = await db.from("order_items").select("id, order_id, product_id, quantity, status, orders!inner(status)").eq("id", str(body.id, 40)).maybeSingle();
+        if (!it) return json({ error: "introuvable" }, 404);
+        // deno-lint-ignore no-explicit-any
+        const ost = (it as any).orders?.status;
+        if (["pending", "cancelled"].includes(ost) || !["awaiting_install", "waiting_stock"].includes(it.status)) return json({ error: "pas_en_installation" }, 400);
+        let { data: p } = await db.from("products").select("id, delivery_type, key_source_id").eq("id", it.product_id).maybeSingle();
+        if (p?.key_source_id) ({ data: p } = await db.from("products").select("id, delivery_type, key_source_id").eq("id", p.key_source_id).maybeSingle());
+        if (!p || !STOCK_TYPES.includes(p.delivery_type)) return json({ error: "produit_sans_stock" }, 400);
+        const keys = [...new Set(String(body.text ?? "").split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l.length >= 3 && l.length <= 500))].slice(0, Math.max(1, it.quantity));
+        if (!keys.length) return json({ error: "aucune_cle" }, 400);
+        // des clés plus anciennes attendent déjà dans le stock : la livraison prendrait d'abord celles-là
+        const { count: inStock } = await db.from("license_keys").select("id", { count: "exact", head: true }).eq("product_id", p.id).eq("status", "available").is("source_key_id", null);
+        if ((inStock ?? 0) > 0 && body.force !== true) return json({ error: "stock_non_vide", in_stock: inStock }, 400);
+        const { data: have } = await db.from("license_keys").select("key_value").eq("product_id", p.id).in("key_value", keys);
+        if ((have ?? []).length) return json({ error: "cle_deja_en_stock" }, 400);
+        const { error: ei } = await db.from("license_keys").insert(keys.map((k) => ({ product_id: p!.id, key_value: k, reusable: false, max_uses: null, note: str(body.note, 500) || null })));
+        if (ei) return json({ error: ei.message }, 500);
+        if (it.status === "awaiting_install") await db.from("order_items").update({ claim_requested_at: new Date().toISOString() }).eq("id", it.id);
+        return json({ added: keys.length, result: await deliver(it.order_id, true) });
+      }
+
       case "item_release_component": { // pack : libérer la clé d'UN produit du pack (décision de l'admin), email avec cette clé seulement
         const { data: it } = await db.from("order_items")
           .select("id, order_id, product_id, product_name, delivery_type, quantity, status, created_at, orders(id, ref, public_token, invoice_no, customer_name, email, amount_fcfa, status)")

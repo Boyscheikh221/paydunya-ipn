@@ -162,6 +162,10 @@
   .keynote a { display:inline-flex; align-items:center; min-height:32px; padding:2px 10px; margin:2px 0; border-radius:999px; background:#f5f3ff; border:1px solid #c4b5fd; color:#4c1d95; font-weight:700; text-decoration:none; }
   .keynote a:hover { background:#ede9fe; } .keynote a:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
   @media (max-width:640px) { .keynote a { min-height:44px; } }
+  .kp-steps { margin:0 0 12px; padding-left:20px; line-height:1.55; } .kp-steps li { margin-bottom:6px; }
+  .kp-box label { display:block; font-weight:700; font-size:14px; margin:10px 0 4px; }
+  .kp-box textarea, .kp-box input { width:100%; box-sizing:border-box; min-height:44px; }
+  .kp-box textarea { font-family:ui-monospace,Menlo,Consolas,monospace; }
   .srclinks a:focus-visible, .srcrow button:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
   .vh { position:absolute !important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   @media (max-width:640px) { .srcrow .srcf { grid-template-columns:1fr; } .srcrow .srcacts button, .srclinks a { min-height:44px; } }
@@ -1124,7 +1128,7 @@ const ERR = {
   fb_non_configure: "page Facebook pas encore connectée", fb_erreur: "Facebook a refusé la publication (voir le Journal)", deja_sur_facebook: "Déjà publié sur Facebook.",
   commande_deja_payee: "Commande déjà payée, impossible de l'annuler.", pas_de_facture: "Cette commande n'a pas de facture (pas encore payée, ou offerte).", deja_annulee: "Cette commande est déjà annulée.", cle_deja_envoyee: "Cette clé a déjà été envoyée.",
   not_delivered: "L'article n'est pas encore livré.", no_installer: "Ce produit n'a pas de fichier.", not_to_process: "Cet article n'est pas à traiter.",
-  produit_sans_stock: "Ce produit n'utilise pas de stock (type logiciel ou service).", fichier_obligatoire: "Choisissez ou envoyez le fichier du logiciel.", lien_source_invalide: "Chaque lien fournisseur doit commencer par https://",
+  produit_sans_stock: "Ce produit n'utilise pas de stock (type logiciel ou service).", fichier_obligatoire: "Choisissez ou envoyez le fichier du logiciel.", cle_deja_en_stock: "Cette clé est déjà dans le stock de ce produit.", aucune_cle: "Collez la clé reçue du fournisseur.", lien_source_invalide: "Chaque lien fournisseur doit commencer par https://",
   code_deja_utilise: "Ce nom est déjà utilisé, choisissez-en un autre.", nom_obligatoire: "Le nom est obligatoire.", panier_vide: "Ajoutez au moins un produit.", parent_invalide: "Une sous-catégorie doit être rangée dans une catégorie principale (un seul niveau).", email_deja_utilise: "Cet email est déjà celui d'un autre parrain.", deja_traite: "Ce versement a déjà été traité.", pas_en_installation: "Cet article n'attend plus l'installation.", rien_a_envoyer: "Rien à envoyer pour cette commande.", nom_invalide: "Nom du client trop court.", produit_introuvable: "Produit introuvable.",
 };
 
@@ -1878,7 +1882,9 @@ async function loadOrders() {
         if (!url) return;
         await run({ action: "item_send_link", id: i.id, url: url.trim() }, "Lien envoyé au client ✔", reload)();
       }));
-      if (i.status === "awaiting_install") acts.append(btn(packOpen ? "🔑 Libérer toutes les clés du pack" : "🔑 Envoyer la clé maintenant", packOpen ? "grey" : "green", async () => { if (await uiConfirm(packOpen ? "Libérer TOUTES les clés du pack maintenant ?" : "Envoyer la clé sans attendre que le client confirme l'installation ?")) await run({ action: "item_send_key_now", id: i.id }, "Clé envoyée ✔", reload)(); }));
+      const pasteOk = exP && exP.manual_key && !isPack(exP) && STOCK_TYPES.includes(exP.delivery_type) && ["awaiting_install", "waiting_stock"].includes(i.status) && !["pending", "cancelled"].includes(o.status);
+      if (pasteOk) acts.append(btn("🔑 Coller la clé et l'envoyer", "green", () => keyPaste(o, i, exP, reload)));
+      if (i.status === "awaiting_install") acts.append(btn(packOpen ? "🔑 Libérer toutes les clés du pack" : pasteOk ? "Envoyer une clé déjà en stock" : "🔑 Envoyer la clé maintenant", packOpen || pasteOk ? "grey" : "green", async () => { if (await uiConfirm(packOpen ? "Libérer TOUTES les clés du pack maintenant ?" : "Envoyer la clé sans attendre que le client confirme l'installation ?")) await run({ action: "item_send_key_now", id: i.id }, "Clé envoyée ✔", reload)(); }));
       if (i.status === "to_process" && i.delivery_type === "manual") acts.append(btn("✔ Marquer fait", "green", run({ action: "item_complete", id: i.id }, "Article marqué livré ✔", reload)));
       if (o.status !== "cancelled" && ["delivered", "awaiting_install"].includes(i.status) && ["key_file", "file"].includes(i.delivery_type) && (i.downloads || []).length)
         acts.append(btn("🔄 Renouveler le lien", "org", () => renewLink(o, i, reload)));
@@ -2019,6 +2025,57 @@ function packRow(r = {}) {
   $("pPackRows").append(row);
 }
 $("pPackAdd").addEventListener("click", () => packRow());
+// 🔑 clé achetée à la demande : fenêtre avec les liens fournisseurs du produit, la clé à coller et son origine
+function keyPasteDialog(o, i, prod) {
+  return new Promise((done) => {
+    const prev = document.activeElement, wrap = el("div", null, "dlg-wrap"), box = el("div", null, "dlg kp-box");
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "kpT");
+    const h = el("h3", "🔑 Envoyer la clé : " + i.product_name); h.id = "kpT"; h.style.margin = "0 0 4px";
+    const who = el("div", "Client : " + (o.customer_name || o.email) + (i.quantity > 1 ? " · " + i.quantity + " clés (une par ligne)" : ""), "small");
+    const steps = el("ol", null, "kp-steps");
+    const s1 = el("li"); s1.append(el("b", "Achetez la clé chez votre fournisseur"));
+    const srcs = prod?.sources || [];
+    if (srcs.length) {
+      const ul = el("ul", null, "srcl"); ul.style.marginTop = "6px";
+      srcs.forEach((x, k) => { const a = Object.assign(el("a", x.label || "Lien " + (k + 1)), { href: x.url, target: "_blank", rel: "noopener noreferrer" });
+        // le fournisseur cliqué devient l'origine de la clé (modifiable)
+        a.addEventListener("click", () => { if (!note.value.trim() || note.dataset.auto === "1") { note.value = (x.label ? x.label + " " : "") + x.url; note.dataset.auto = "1"; } });
+        const ic = el("span", "↗"); ic.setAttribute("aria-hidden", "true"); a.append(ic, el("span", " (nouvel onglet)", "vh"));
+        const li = el("li"); li.append(a); ul.append(li); });
+      const wrapL = el("div", null, "srclinks"); wrapL.append(ul); s1.append(wrapL);
+    } else s1.append(el("div", "Aucun lien fournisseur pour ce produit : ajoutez-les dans Produits > Modifier > « Où trouver la clé ».", "small"));
+    const s2 = el("li"); s2.append(el("b", "Collez la clé ci-dessous, puis cliquez « Envoyer la clé au client »"));
+    steps.append(s1, s2);
+    const kl = el("label", "Clé reçue du fournisseur"); kl.htmlFor = "kpKey";
+    const key = el("textarea"); key.id = "kpKey"; key.rows = Math.min(4, Math.max(1, i.quantity)); key.placeholder = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"; key.autocomplete = "off"; key.spellcheck = false;
+    const nl = el("label", "Origine de la clé (facultatif)"); nl.htmlFor = "kpNote";
+    const note = Object.assign(el("input"), { id: "kpNote", maxLength: 500, value: "", placeholder: "lien de la page d'achat chez le fournisseur, ou son nom" });
+    note.addEventListener("input", () => { note.dataset.auto = "0"; });
+    key.addEventListener("input", () => { err.textContent = ""; key.removeAttribute("aria-invalid"); });
+    const nh = el("div", "Rempli tout seul avec le fournisseur sur lequel vous cliquez. Mieux : collez le lien de la page d'achat : si la clé ne marche pas, vous saurez d'où elle vient.", "small");
+    const err = el("div", "", "dlg-err"); err.setAttribute("role", "alert");
+    const bar = el("div", null, "dlg-bar"), no = el("button", "Annuler", "grey"), ok = el("button", "🔑 Envoyer la clé au client", "green");
+    bar.append(no, ok); box.append(h, who, steps, kl, key, nl, note, nh, err, bar); wrap.append(box); document.body.append(wrap);
+    const close = (v) => { wrap.remove(); removeEventListener("keydown", kd, true); try { prev && prev.focus && prev.focus(); } catch (_) {} done(v); };
+    ok.addEventListener("click", () => { const k = key.value.trim(); if (k.length < 3) { err.textContent = "Collez la clé reçue du fournisseur."; key.setAttribute("aria-invalid", "true"); key.focus(); return; } close({ text: k, note: note.value.trim() }); });
+    no.addEventListener("click", () => close(null));
+    wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(null); });
+    const kd = (e) => { if (e.key === "Escape") { e.preventDefault(); close(null); } };
+    addEventListener("keydown", kd, true);
+    setTimeout(() => key.focus(), 0);
+  });
+}
+async function keyPaste(o, i, prod, reload) {
+  const v = await keyPasteDialog(o, i, prod); if (!v) return;
+  const send = (force) => api({ action: "item_key_paste", id: i.id, text: v.text, note: v.note, force });
+  try { await send(false); }
+  catch (e) {
+    if (e.message !== "stock_non_vide") throw e;
+    if (!await uiConfirm("Il reste déjà des clés de ce produit dans le stock : le client recevra la plus ancienne, et votre nouvelle clé restera en stock pour la prochaine commande.\n\nContinuer ?")) return;
+    await send(true);
+  }
+  toast("Clé envoyée au client ✔ (email + page de commande)"); reload();
+}
 // origine d'une clé : un lien collé dans la note devient cliquable (nouvel onglet)
 function noteNode(text, prefix, tag) {
   const box = el(tag || "span", prefix || "", "small keynote");
