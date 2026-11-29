@@ -143,8 +143,25 @@
   .mono { font-family:ui-monospace,Consolas,monospace; }
   .low { color:var(--rouge); font-weight:700; }
   .item { border-top:1px dashed var(--ligne); padding:6px 0; }
-  .srclinks { margin-top:4px; padding:5px 8px; background:#f5f3ff; border-radius:8px; font-size:13px; line-height:1.6; }
-  .srclinks a { font-weight:700; word-break:break-word; }
+  /* liens fournisseurs (privés) : fiche produit + commandes */
+  .srcrow { background:#fff; border:1px solid #ddd6fe; border-radius:10px; padding:10px 12px; margin:0 0 8px; }
+  .srcrow .srchead { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+  .srcrow .srcnum { font-weight:700; font-size:13px; color:#5b21b6; }
+  .srcrow .srcf { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:8px 10px; }
+  .srcrow .srcf label { display:block; margin:0 0 3px; font-size:13px; }
+  .srcrow .srcf input { width:100%; box-sizing:border-box; min-height:40px; }
+  .srcrow input[aria-invalid="true"] { border-color:var(--rouge); box-shadow:0 0 0 1px var(--rouge); }
+  .srcrow .srcerr { color:var(--rouge); font-size:13px; font-weight:700; margin-top:4px; }
+  .srcrow .srcacts { display:flex; gap:8px; }
+  .srcrow .srcacts button { min-height:36px; }
+  .srclinks { margin-top:6px; padding:8px 10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:10px; }
+  .srclinks .srct { display:block; font-size:13px; font-weight:700; color:#5b21b6; margin-bottom:6px; }
+  .srclinks .srcl { display:flex; flex-wrap:wrap; gap:8px; margin:0; padding:0; list-style:none; }
+  .srclinks a { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 12px; border-radius:999px; background:#fff; border:1px solid #c4b5fd; color:#4c1d95; font-weight:700; font-size:13px; text-decoration:none; overflow-wrap:anywhere; }
+  .srclinks a:hover { background:#ede9fe; }
+  .srclinks a:focus-visible, .srcrow button:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
+  .vh { position:absolute !important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  @media (max-width:640px) { .srcrow .srcf { grid-template-columns:1fr; } .srcrow .srcacts button, .srclinks a { min-height:44px; } }
   .item:first-child { border-top:0; padding-top:0; }
   .thumb { width:48px; height:48px; border-radius:8px; object-fit:cover; background:#eef2f7; display:block; }
   .preview { width:120px; height:90px; border-radius:10px; object-fit:cover; background:#eef2f7; border:1px solid var(--ligne); }
@@ -488,7 +505,7 @@
         </div>
         <div id="pSrcLinks" class="box" style="background:#f5f3ff;margin:10px 0 0;padding:12px">
           <div class="small" style="font-weight:700;margin-bottom:4px">🔗 Où trouver la clé : liens fournisseurs (privé)</div>
-          <p class="small" style="margin:0 0 8px">Pour les produits que vous traitez à la main (GTA VI, MS Project, antivirus…). Mettez autant de liens que vous voulez, chacun avec un nom. Dans <b>Commandes</b>, chaque commande de ce produit affiche ces liens : un clic les ouvre dans un nouvel onglet. Ils ne sont visibles que dans l'admin, jamais sur le site ni dans les emails.</p>
+          <p class="small" style="margin:0 0 8px">Ces liens s'affichent dans chaque commande de ce produit (<b>Commandes</b>), pour aller chercher la clé en un clic. 🔒 Visibles seulement dans l'admin : jamais sur le site ni dans les emails.</p>
           <div id="pSrcRows"></div>
           <button id="pSrcAdd" class="grey" type="button">+ Ajouter un lien</button>
         </div>
@@ -1843,9 +1860,14 @@ async function loadOrders() {
       // liens fournisseurs du produit (privés, admin seulement) : où aller chercher la clé
       const srcList = i.status === "cancelled" || o.status === "cancelled" ? [] : (exP?.sources || []);
       if (srcList.length) {
-        const sb = el("div", null, "srclinks"); sb.append(el("span", "🔗 Où trouver la clé : ", "small"));
-        srcList.forEach((x, k) => { const a = Object.assign(el("a", (x.label || "Lien " + (k + 1)) + " ↗"), { href: x.url, target: "_blank", rel: "noopener noreferrer", title: x.url }); sb.append(k ? " · " : "", a); });
-        box.append(sb);
+        const sb = el("div", null, "srclinks"), ul = el("ul", null, "srcl");
+        sb.append(el("span", "🔗 Où trouver la clé", "srct"));
+        srcList.forEach((x, k) => {
+          const a = Object.assign(el("a", x.label || "Lien " + (k + 1)), { href: x.url, target: "_blank", rel: "noopener noreferrer" });
+          const ic = el("span", "↗"); ic.setAttribute("aria-hidden", "true"); a.append(ic, el("span", " (nouvel onglet)", "vh"));
+          const li = el("li"); li.append(a); ul.append(li);
+        });
+        sb.append(ul); box.append(sb);
       }
       if (i.manual_link_url) box.append(el("br"), el("span", "📎 Lien envoyé" + (i.manual_link_sent_at ? " le " + dt(i.manual_link_sent_at) : ""), "small"));
       if (exP && exP.manual_link && !["pending", "cancelled"].includes(o.status) && i.status !== "cancelled") acts.append(btn(i.manual_link_url ? "📎 Renvoyer un lien" : "📎 Envoyer le lien du logiciel", i.manual_link_url ? "grey" : "green", async () => {
@@ -1995,16 +2017,40 @@ function packRow(r = {}) {
 }
 $("pPackAdd").addEventListener("click", () => packRow());
 // liens fournisseurs (privés) : un nom + un lien par ligne, autant que voulu
+let srcSeq = 0;
+const srcOk = (u) => /^https?:\/\/\S+$/i.test(u);
+function srcRenumber() { [...$("pSrcRows").children].forEach((r, k) => { r.querySelector(".srcnum").textContent = "Lien " + (k + 1); }); }
+function srcCheck(row) { // erreur affichée sous le champ concerné
+  const url = row.querySelector("input[type=url]"), err = row.querySelector(".srcerr"), u = url.value.trim();
+  const bad = !!u && !srcOk(u);
+  url.setAttribute("aria-invalid", bad ? "true" : "false"); err.classList.toggle("hidden", !bad);
+  return !bad;
+}
 function srcRow(r = {}) {
-  const row = el("div", null, "bar srcrow"); row.style.margin = "4px 0"; row.style.flexWrap = "wrap";
-  const lab = Object.assign(document.createElement("input"), { value: r.label || "", maxLength: 80, placeholder: "Nom (ex. Fournisseur G2A)" }); lab.style.flex = "1 1 160px";
-  const url = Object.assign(document.createElement("input"), { type: "url", value: r.url || "", maxLength: 1000, placeholder: "https://…" }); url.style.flex = "3 1 240px";
-  const open = btn("↗ Tester", "grey", () => { const u = url.value.trim(); if (/^https?:\/\/\S+$/i.test(u)) window.open(u, "_blank", "noopener"); else toast("Le lien doit commencer par https://"); });
-  row.append(lab, url, open, btn("✖", "grey", () => row.remove()));
-  $("pSrcRows").append(row);
+  const n = ++srcSeq, row = el("div", null, "srcrow");
+  const head = el("div", null, "srchead"); head.append(el("span", "", "srcnum"));
+  const lab = Object.assign(document.createElement("input"), { id: "srcL" + n, value: r.label || "", maxLength: 80, placeholder: "ex. Fournisseur G2A", autocomplete: "off" });
+  const url = Object.assign(document.createElement("input"), { id: "srcU" + n, type: "url", inputMode: "url", value: r.url || "", maxLength: 1000, placeholder: "https://…", autocomplete: "off" });
+  const err = el("div", "Le lien doit commencer par https:// (copiez-le depuis la barre d'adresse).", "srcerr hidden"); err.id = "srcE" + n; err.setAttribute("role", "alert");
+  url.setAttribute("aria-describedby", err.id);
+  // lien collé sans « https:// » (ex. www.g2a.com) : on l'ajoute tout seul
+  url.addEventListener("blur", () => { const u = url.value.trim(); if (u && !/^[a-z]+:/i.test(u) && /^[\w-]+(\.[\w-]+)+/.test(u)) url.value = "https://" + u; srcCheck(row); });
+  url.addEventListener("input", () => { if (url.getAttribute("aria-invalid") === "true") srcCheck(row); });
+  const f1 = el("div"), f2 = el("div");
+  f1.append(Object.assign(el("label", "Nom du fournisseur"), { htmlFor: lab.id }), lab);
+  f2.append(Object.assign(el("label", "Adresse du lien"), { htmlFor: url.id }), url, err);
+  const fields = el("div", null, "srcf"); fields.append(f1, f2);
+  const open = btn("↗ Ouvrir", "grey", () => { if (!srcCheck(row) || !url.value.trim()) { url.focus(); return; } window.open(url.value.trim(), "_blank", "noopener"); });
+  open.type = "button"; open.setAttribute("aria-label", "Ouvrir ce lien dans un nouvel onglet pour le vérifier");
+  const del = btn("✖ Retirer", "grey", () => { const next = row.nextElementSibling || row.previousElementSibling; row.remove(); srcRenumber(); (next ? next.querySelector("input") : $("pSrcAdd")).focus(); });
+  del.type = "button"; del.setAttribute("aria-label", "Retirer ce lien");
+  const acts = el("div", null, "srcacts"); acts.append(open, del); head.append(acts);
+  row.append(head, fields);
+  $("pSrcRows").append(row); srcRenumber();
 }
 $("pSrcAdd").addEventListener("click", () => { srcRow(); $("pSrcRows").lastChild.querySelector("input").focus(); });
 function setSources(list) { $("pSrcRows").replaceChildren(); for (const r of list || []) srcRow(r); if (!$("pSrcRows").children.length) srcRow(); }
+function srcValid() { return [...$("pSrcRows").children].map(srcCheck).every(Boolean); }
 function srcPayload() {
   return [...$("pSrcRows").children].map((r) => { const [a, b] = r.querySelectorAll("input"); return { label: a.value.trim(), url: b.value.trim() }; }).filter((x) => x.url);
 }
@@ -2266,7 +2312,7 @@ async function saveProduct(publish) {
     if (link && !/^https:\/\/\S+$/i.test(link)) return toast("Le lien doit commencer par https://");
     const bundle = pack ? packPayload() : [];
     const sources = srcPayload();
-    if (sources.some((x) => !/^https?:\/\/\S+$/i.test(x.url))) return toast("Chaque lien fournisseur doit commencer par https://");
+    if (!srcValid()) { const bad = $("pSrcRows").querySelector('[aria-invalid="true"]'); if (bad) bad.focus(); return toast("Un lien fournisseur est invalide : corrigez le champ en rouge (il doit commencer par https://)."); }
     if (pack && bundle.length < 2) return toast("Un pack doit contenir au moins 2 produits.");
     const saved = await api({ action: "product_save", id: $("pId").value || undefined, name: $("pName").value, category_id: $("pCat").value, stock_qty: $("pQty").value,
       price_fcfa: $("pPrice").value, compare_price_fcfa: $("pCompare").value, wholesale_price_fcfa: $("pWholesale").value, description: $("pDesc").value, image_url: photoUrls()[0] || "", gallery: photoUrls().slice(1), image_alts: photoAlts(),
