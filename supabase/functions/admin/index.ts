@@ -1503,7 +1503,7 @@ Deno.serve(async (req) => {
         if (!STOCK_TYPES.includes(p.delivery_type)) return json({ error: "produit_sans_stock" }, 400);
         const { count: isPack } = await db.from("product_bundle_items").select("bundle_id", { count: "exact", head: true }).eq("bundle_id", p.id);
         if (isPack) return json({ error: "pack_sans_stock" }, 400); // un pack prend les clés de ses produits
-        const note = str(body.note, 200) || null; // origine de la clé (fournisseur, lot…) ; la date et l'heure de saisie sont automatiques
+        const note = str(body.note, 500) || null; // origine de la clé (fournisseur, lot, ou lien du fournisseur, cliquable dans l admin) ; la date et l'heure de saisie sont automatiques
         // clé multi-postes : nombre d'activations (ex. 5 ou 10 appareils) ; vide = usage unique ou illimitée
         const maxUses = Number(body.max_uses) >= 1 ? clamp(Math.floor(Number(body.max_uses)), 1, 100000) : null;
         // produit « Identifiants » : « adresse ; mot de passe » (ou séparés par une tabulation) devient « Identifiant : … | Mot de passe : … »

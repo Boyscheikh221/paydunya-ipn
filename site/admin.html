@@ -159,6 +159,9 @@
   .srclinks .srcl { display:flex; flex-wrap:wrap; gap:8px; margin:0; padding:0; list-style:none; }
   .srclinks a { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 12px; border-radius:999px; background:#fff; border:1px solid #c4b5fd; color:#4c1d95; font-weight:700; font-size:13px; text-decoration:none; overflow-wrap:anywhere; }
   .srclinks a:hover { background:#ede9fe; }
+  .keynote a { display:inline-flex; align-items:center; min-height:32px; padding:2px 10px; margin:2px 0; border-radius:999px; background:#f5f3ff; border:1px solid #c4b5fd; color:#4c1d95; font-weight:700; text-decoration:none; }
+  .keynote a:hover { background:#ede9fe; } .keynote a:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
+  @media (max-width:640px) { .keynote a { min-height:44px; } }
   .srclinks a:focus-visible, .srcrow button:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
   .vh { position:absolute !important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   @media (max-width:640px) { .srcrow .srcf { grid-template-columns:1fr; } .srcrow .srcacts button, .srclinks a { min-height:44px; } }
@@ -480,8 +483,8 @@
         <div id="pKeysBox" class="box hidden" style="margin:12px 0 0;background:#fafbfc">
           <label>Ajouter des licences au stock (une par ligne) · <span id="pKeysInfo" class="small"></span></label>
           <textarea id="pKeys" rows="4" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"></textarea>
-          <label>Origine de ces clés (facultatif) <span class="small">: fournisseur, lot, prix d'achat… La date et l'heure de saisie sont ajoutées automatiquement.</span></label>
-          <input id="pKeysNote" maxlength="200" placeholder="ex. Fournisseur Abdou, lot du 24/11">
+          <label>Origine de ces clés (facultatif) <span class="small">: fournisseur, lot, prix d'achat, ou le lien du fournisseur (il devient cliquable dans Commandes et Stock). La date et l'heure de saisie sont ajoutées automatiquement.</span></label>
+          <input id="pKeysNote" maxlength="500" placeholder="ex. Fournisseur Abdou, lot du 24/11, ou collez le lien du fournisseur https://…">
           <div class="grid" style="margin-top:6px"><div><label>Type de clé</label><select id="pKeysKind"><option value="single">Usage unique : 1 clé = 1 client</option><option value="multi">Multi-postes : 1 clé pour plusieurs appareils (5, 10…)</option><option value="unlimited">Réutilisable sans limite (sérialiseur)</option></select></div>
           <div id="pKeysUsesBox" class="hidden"><label>Nombre d'appareils / d'activations par clé</label><input id="pKeysUses" type="number" min="1" max="100000" placeholder="ex. 5"><div class="small">La clé part à ce nombre de clients, puis elle est épuisée.</div></div></div>
         </div>
@@ -577,8 +580,8 @@
         </div>
         <label id="kTextLabel">Collez une clé (ou un identifiant) par ligne</label>
         <textarea id="kText" class="mono" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX&#10;YYYYY-YYYYY-YYYYY-YYYYY-YYYYY"></textarea>
-        <label>Origine de ces clés (facultatif) <span class="small">: fournisseur, lot, prix d'achat… La date et l'heure de saisie sont ajoutées automatiquement. Si une clé ne marche pas, vous saurez d'où elle vient.</span></label>
-        <input id="kNote" maxlength="200" placeholder="ex. Fournisseur Abdou, lot du 24/11">
+        <label>Origine de ces clés (facultatif) <span class="small">: fournisseur, lot, prix d'achat, ou le lien du fournisseur (il devient cliquable dans Commandes et Stock). La date et l'heure de saisie sont ajoutées automatiquement. Si une clé ne marche pas, vous saurez d'où elle vient.</span></label>
+        <input id="kNote" maxlength="500" placeholder="ex. Fournisseur Abdou, lot du 24/11, ou collez le lien du fournisseur https://…">
         <div class="grid" id="kKindBox" style="margin-top:6px"><div><label>Type de clé</label><select id="kKind"><option value="single">Usage unique : 1 clé = 1 client</option><option value="multi">Multi-postes : 1 clé pour plusieurs appareils (5, 10…)</option><option value="unlimited">Réutilisable sans limite (sérialiseur)</option></select></div>
           <div id="kUsesBox" class="hidden"><label>Nombre d'appareils / d'activations par clé</label><input id="kUses" type="number" min="1" max="100000" placeholder="ex. 5"><div class="small">La clé part à ce nombre de clients, puis elle est épuisée.</div></div></div>
         <div class="bar" style="margin-top:10px"><button id="kImport" class="green">Ajouter au stock</button><span id="kMsg" class="small"></span></div>
@@ -1837,7 +1840,7 @@ async function loadOrders() {
       const box = el("div", null, "item");
       box.append(el("strong", (i.quantity > 1 ? i.quantity + " × " : "") + i.product_name), " ", tag(i.status), el("br"), el("span", TYPES[i.delivery_type] + " · " + fcfa(i.unit_price * i.quantity), "small"));
       for (const k of i.license_keys || []) box.append(el("br"), k.products?.name && k.products.name !== i.product_name ? el("span", k.products.name + " : ", "small") : "", el("span", mask(k.key_value), "mono small"),
-        k.note || k.added_at ? el("span", " · saisie " + dt(k.added_at) + (k.note ? " · 📝 " + k.note : ""), "small") : "");
+        k.note || k.added_at ? el("span", " · saisie " + dt(k.added_at), "small") : "", k.note ? noteNode(k.note, " · 📝 ") : "");
       const ls = (i.downloads || []).sort((a, b) => b.created_at.localeCompare(a.created_at));
       if (ls[0]) box.append(el("br"), el("span", "Lien : ", "small"), tag(linkState(ls[0])));
       const acts = el("div", null, "acts"); acts.style.marginTop = "4px";
@@ -2016,6 +2019,20 @@ function packRow(r = {}) {
   $("pPackRows").append(row);
 }
 $("pPackAdd").addEventListener("click", () => packRow());
+// origine d'une clé : un lien collé dans la note devient cliquable (nouvel onglet)
+function noteNode(text, prefix, tag) {
+  const box = el(tag || "span", prefix || "", "small keynote");
+  for (const part of String(text).split(/(https?:\/\/[^\s,;]+)/i)) {
+    if (!part) continue;
+    if (/^https?:\/\//i.test(part)) {
+      let host = part; try { host = new URL(part).hostname.replace(/^www\./, ""); } catch (_) {}
+      const a = Object.assign(el("a", "🔗 " + host), { href: part, target: "_blank", rel: "noopener noreferrer" });
+      const ic = el("span", " ↗"); ic.setAttribute("aria-hidden", "true"); a.append(ic, el("span", " (nouvel onglet)", "vh"));
+      box.append(a);
+    } else box.append(part);
+  }
+  return box;
+}
 // liens fournisseurs (privés) : un nom + un lien par ligne, autant que voulu
 let srcSeq = 0;
 const srcOk = (u) => /^https?:\/\/\S+$/i.test(u);
@@ -2420,7 +2437,7 @@ async function loadKeys() {
     return tr(td(el("span", mask(k.key_value), "mono")), td(names[k.product_id] || ""), td(k.reusable && k.max_uses && k.status === "sent" && !k.source_key_id ? el("span", "épuisée", "tag") : tag(k.status),
       k.source_key_id ? el("span", " copie d'une clé multi-postes / réutilisable", "small")
       : k.reusable && k.max_uses ? el("span", " 🖥 multi-postes : " + (k.uses ?? 0) + " / " + k.max_uses + " utilisé(s)", "small")
-      : k.reusable ? el("span", " ♻ réutilisable" + (k.uses ? " (" + k.uses + " envoi(s))" : ""), "small") : null), td(dt(k.added_at), k.note ? el("div", "📝 " + k.note, "small") : null), td(who), td(acts));
+      : k.reusable ? el("span", " ♻ réutilisable" + (k.uses ? " (" + k.uses + " envoi(s))" : ""), "small") : null), td(dt(k.added_at), k.note ? noteNode(k.note, "📝 ", "div") : null), td(who), td(acts));
   }));
   if (!rows.length) $("kRows").append(tr(td("Aucun élément.")));
 }
