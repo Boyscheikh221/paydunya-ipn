@@ -781,7 +781,8 @@
           <label for="seShort">Résumé (carte de la page Services, 1 à 2 phrases)</label><textarea id="seShort" rows="2" maxlength="300"></textarea>
           <label for="seContent">Texte de la page</label>
           <textarea id="seContent" style="min-height:240px" placeholder="Écrivez normalement. Astuces :&#10;## Un titre de partie&#10;- un point de liste&#10;**texte en gras**"></textarea>
-          <h3 style="margin:16px 0 4px">🎓 Certificat</h3>
+          <h3 style="margin:16px 0 4px">🎓 Certificat (facultatif)</h3>
+          <p class="small" style="margin:0 0 6px">Le certificat s'affiche sur la page du service seulement quand vous ajoutez sa photo ou son lien de vérification.</p>
           <div class="grid">
             <div><label for="seCertT">Nom du certificat</label><input id="seCertT" placeholder="ex : Certificat professionnel Google Ads"></div>
             <div><label for="seCertI">Délivré par</label><input id="seCertI" placeholder="ex : Google, sur Coursera"></div>
@@ -789,6 +790,9 @@
           </div>
           <label>Photo du certificat</label>
           <div class="bar" style="margin:0"><img id="seCertPrev" class="preview hidden" alt=""><input id="seCertFile" type="file" accept="image/*"><input type="hidden" id="seCertImg"><span id="seCertMsg" class="small"></span></div>
+          <h3 style="margin:16px 0 4px">🖼️ Réalisations / portfolio (facultatif)</h3>
+          <p class="small" style="margin:0 0 6px">Vos travaux déjà faits : un titre par projet, une courte description, un lien ou une image. Vide = section cachée sur le site. Astuces : <code>## Nom du projet</code>, <code>[voir le site](https://...)</code>, <code>![description](https://lien-de-l-image)</code>.</p>
+          <textarea id="sePort" rows="5" placeholder="## Boutique en ligne pour Awa Mode&#10;Site avec paiement Wave, 40 produits.&#10;[Voir le site](https://...)"></textarea>
           <h3 style="margin:16px 0 4px">📝 Questionnaire</h3>
           <p class="small" style="margin:0 0 6px">Une question par ligne. <b>*</b> au début = obligatoire. Pour des choix : <b>[un]</b> (un seul choix) ou <b>[plusieurs]</b>, puis les choix séparés par <b> / </b>. <b>[long]</b> = grande case de texte. Le nom, l'entreprise, l'email, le WhatsApp, le délai et la description du besoin sont toujours demandés, inutile de les ajouter.<br>Exemple : <code>* Votre objectif [un] Plus d'appels / Plus de ventes / Autre</code></p>
           <textarea id="seQs" rows="8" style="font-family:ui-monospace,Consolas,monospace;font-size:13px"></textarea>
@@ -2542,7 +2546,7 @@ function qsPreview() {
 $("seQs").addEventListener("input", qsPreview);
 function seReset() {
   $("seId").value = ""; $("seTitleH").textContent = "Nouveau service";
-  for (const id of ["seTitle", "seSlug", "seShort", "seContent", "seCertT", "seCertI", "seCertU", "seCertImg", "seQs", "seSeoT", "seSeoD"]) $(id).value = "";
+  for (const id of ["seTitle", "seSlug", "seShort", "seContent", "seCertT", "seCertI", "seCertU", "seCertImg", "seQs", "seSeoT", "seSeoD", "sePort"]) $(id).value = "";
   $("seIcon").value = "chart"; $("seSort").value = "0"; $("sePub").value = "0"; $("seCertPrev").classList.add("hidden"); $("seMsg").textContent = ""; $("seCertMsg").textContent = ""; qsPreview();
 }
 function seEdit(x) {
@@ -2550,6 +2554,7 @@ function seEdit(x) {
   $("seTitle").value = x.title || ""; $("seSlug").value = x.slug || ""; $("seIcon").value = x.icon || "chart"; $("seSort").value = x.sort || 0;
   $("seShort").value = x.short || ""; $("seContent").value = x.content || ""; $("seCertT").value = x.cert_title || ""; $("seCertI").value = x.cert_issuer || "";
   $("seCertU").value = x.cert_url || ""; $("seCertImg").value = x.cert_image_url || ""; $("sePub").value = x.published ? "1" : "0";
+  $("sePort").value = x.portfolio || "";
   $("seSeoT").value = x.seo_title || ""; $("seSeoD").value = x.seo_description || ""; $("seQs").value = qsToText(x.questions); qsPreview();
   if (x.cert_image_url) { $("seCertPrev").src = x.cert_image_url; $("seCertPrev").classList.remove("hidden"); } else $("seCertPrev").classList.add("hidden");
   $("seMsg").textContent = ""; svSub("edit"); openForm("services"); $("seBox").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2559,11 +2564,11 @@ function renderServices() {
     const acts = el("div", null, "acts");
     acts.append(btn("Modifier", "grey", () => seEdit(x)));
     if (x.published) acts.append(btn("👁 Voir", "grey", () => window.open(SITE + "/services/" + x.slug, "_blank", "noopener")));
-    return tr(td(el("strong", x.title), el("br"), el("span", x.cert_title ? "🎓 " + x.cert_title + (x.cert_image_url ? "" : " (photo à ajouter)") : "Pas de certificat", "small")),
+    return tr(td(el("strong", x.title), el("br"), el("span", (x.cert_image_url || x.cert_url ? "🎓 Certificat affiché" : "🎓 Certificat à ajouter") + " · " + (x.portfolio ? "🖼️ Réalisations affichées" : "🖼️ Réalisations à ajouter"), "small")),
       td(el("span", "/services/" + x.slug, "small")), td(el("span", x.published ? "Publié" : "Brouillon", "tag " + (x.published ? "s-on" : "s-draft"))),
       td(x.requests + (x.open ? " (" + x.open + " à traiter)" : "")), td(acts));
   }));
-  if (!SERVICES.length) $("seRows").append(tr(td("Aucun service. Lancez d'abord le fichier SQL 64-services.sql.")));
+  if (!SERVICES.length) $("seRows").append(tr(td("Aucun service. Lancez d'abord le fichier SQL 72-services.sql.")));
 }
 $("seCertFile").addEventListener("change", () => uploadImage($("seCertFile"), $("seCertImg"), $("seCertPrev"), $("seCertMsg"), { max: 1800 }));
 $("seReset").addEventListener("click", seReset);
@@ -2572,7 +2577,7 @@ $("seSave").addEventListener("click", async () => {
   try {
     const d = await api({ action: "service_save", id: $("seId").value || undefined, title: $("seTitle").value, slug: $("seSlug").value, icon: $("seIcon").value, sort: $("seSort").value,
       short: $("seShort").value, content: $("seContent").value, cert_title: $("seCertT").value, cert_issuer: $("seCertI").value, cert_url: $("seCertU").value.trim(),
-      cert_image_url: $("seCertImg").value, questions: textToQs($("seQs").value), published: $("sePub").value === "1", seo_title: $("seSeoT").value, seo_description: $("seSeoD").value });
+      cert_image_url: $("seCertImg").value, portfolio: $("sePort").value, questions: textToQs($("seQs").value), published: $("sePub").value === "1", seo_title: $("seSeoT").value, seo_description: $("seSeoD").value });
     toast("Service « " + d.row.title + " » enregistré ✔ (visible sur le site sous 1 minute)");
     SERVICES = (await api({ action: "services_list" })).rows || []; renderServices(); seEdit(SERVICES.find((x) => x.id === d.row.id) || d.row);
   } catch (e) { $("seMsg").textContent = errMsg(e); } finally { b.disabled = false; }

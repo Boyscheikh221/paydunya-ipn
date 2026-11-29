@@ -2120,6 +2120,7 @@ ${q.valid_until ? `<p style="margin:0 0 12px">Ce devis est valable jusqu'au ${es
           icon: ["chart", "megaphone", "code", "shield"].includes(body.icon) ? body.icon : "chart",
           image_url: httpsOrNull(body.image_url), cert_title: str(body.cert_title, 150) || null, cert_issuer: str(body.cert_issuer, 150) || null,
           cert_image_url: httpsOrNull(body.cert_image_url), cert_url: httpsOrNull(body.cert_url), questions,
+          portfolio: str(body.portfolio, 20000) || null,
           published: body.published === true, sort: clamp(Math.floor(Number(body.sort) || 0), 0, 999),
           seo_title: str(body.seo_title, 120) || null, seo_description: str(body.seo_description, 320) || null,
           updated_at: new Date().toISOString(),

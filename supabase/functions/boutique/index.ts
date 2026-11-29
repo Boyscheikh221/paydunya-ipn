@@ -1119,7 +1119,7 @@ async function handle(req: Request): Promise<Response> {
     }
     case "service": {
       // deno-lint-ignore no-explicit-any
-      const { data } = await db.from("services").select(SERVICE_LIST_FIELDS + ", content, cert_title, cert_issuer, cert_image_url, cert_url, questions, seo_title, seo_description, updated_at")
+      const { data } = await db.from("services").select(SERVICE_LIST_FIELDS + ", content, portfolio, cert_title, cert_issuer, cert_image_url, cert_url, questions, seo_title, seo_description, updated_at")
         .eq("slug", str(body.slug, 80)).eq("published", true).maybeSingle() as { data: any };
       if (!data) return json({ error: "not_found" }, 404);
       const { data: others } = await db.from("services").select(SERVICE_LIST_FIELDS).eq("published", true).neq("id", data.id).order("sort").limit(6);

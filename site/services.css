@@ -51,6 +51,11 @@
 .sv-cta b { display: block; font-size: 17px; margin-bottom: 4px; }
 .sv-cta p { margin: 0 0 12px; color: #d6e2fb; font-size: 14px; }
 
+/* réalisations */
+.sv-folio { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--ligne); }
+.sv-folio h2 { font-size: 21px; margin: 0 0 8px; }
+.sv-folio .content img { border-radius: 10px; border: 1px solid var(--ligne); margin: 8px 0; }
+
 /* questionnaire */
 .sv-form { background: #fff; border: 1px solid var(--ligne); border-radius: var(--r); padding: 24px; scroll-margin-top: 80px; }
 @media (max-width: 520px) { .sv-form { padding: 16px; } }

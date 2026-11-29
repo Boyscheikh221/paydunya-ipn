@@ -129,7 +129,8 @@ function form(s) {
 }
 
 function certBlock(s) {
-  if (!s.cert_title && !s.cert_image_url) return null;
+  // affiché seulement quand la preuve est là (photo ou lien de vérification), à remplir dans l'admin
+  if (!s.cert_image_url && !s.cert_url) return null;
   return el("div", { class: "cert" },
     el("span", { class: "lab" }, LO.icon(LO.ICONS.award, 14), "Certifié"),
     el("h3", { text: s.cert_title || "Certificat" }),
@@ -137,6 +138,13 @@ function certBlock(s) {
     s.cert_image_url ? el("a", { class: "ph", href: s.cert_image_url, target: "_blank", rel: "noopener", "aria-label": "Voir le certificat en grand" },
       el("img", { src: s.cert_image_url, alt: (s.cert_title || "Certificat") + (s.cert_issuer ? " — " + s.cert_issuer : ""), loading: "lazy" })) : null,
     s.cert_url ? el("a", { class: "verify", href: s.cert_url, target: "_blank", rel: "noopener" }, "Vérifier le certificat", LO.icon(LO.ICONS.arrow, 16)) : null);
+}
+
+// réalisations (portfolio) : section affichée seulement si elle est remplie dans l'admin
+function portfolio(s) {
+  if (!s.portfolio || !s.portfolio.trim()) return null;
+  const c = el("div", { class: "content" }); c.append(LO.richText(s.portfolio));
+  return el("section", { class: "sv-folio" }, el("h2", { text: "Nos réalisations" }), c);
 }
 
 LO.boutique({ action: "service", slug }).then((d) => {
@@ -154,10 +162,10 @@ LO.boutique({ action: "service", slug }).then((d) => {
       el("div", { class: "ctas" },
         el("a", { class: "btn orange", href: "#devis", onclick: toForm, text: "Demander un devis gratuit" }),
         el("a", { class: "btn ghost", href: "https://wa.me/221777860777?text=" + waText, target: "_blank", rel: "noopener", text: "Poser une question sur WhatsApp" })),
-      el("ul", { class: "sv-points" }, ...["Devis gratuit sous 48 h", "Sans engagement", ...(s.cert_title ? ["Certifié"] : [])].map((t) => el("li", {}, LO.icon(LO.ICONS.check, 18), t))))),
+      el("ul", { class: "sv-points" }, ...["Devis gratuit sous 48 h", "Sans engagement", ...(s.cert_image_url || s.cert_url ? ["Certifié"] : [])].map((t) => el("li", {}, LO.icon(LO.ICONS.check, 18), t))))),
     el("section", { class: "block" }, el("div", { class: "wrap" },
       el("div", { class: "sv-body" },
-        el("div", {}, content, el("div", { style: "margin-top:26px" }, form(s))),
+        el("div", {}, content, portfolio(s), el("div", { style: "margin-top:26px" }, form(s))),
         el("aside", { class: "sv-aside" }, certBlock(s),
           el("div", { class: "sv-cta" }, el("b", { text: "Un projet en tête ?" }), el("p", { text: "Décrivez-le en 2 minutes, le devis est gratuit." }),
             el("a", { class: "btn orange block", href: "#devis", onclick: toForm, text: "Demander un devis" })))))),
