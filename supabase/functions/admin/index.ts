@@ -1601,14 +1601,18 @@ Deno.serve(async (req) => {
 
       // ================= Produits =================
       case "products_list": {
-        const [{ data, error }, { data: b }] = await Promise.all([
+        const [{ data, error }, { data: b }, { data: srcs }] = await Promise.all([
           db.from("products").select("*").order("sort").order("name"),
           db.from("product_bundle_items").select("bundle_id, component_id, qty"),
+          // liens fournisseurs (privés : seulement dans l'admin, SQL 74)
+          db.from("product_sources").select("product_id, label, url").order("sort").order("created_at"),
         ]);
         if (error) return json({ error: error.message }, 500);
         const bundles: Record<string, { component_id: string; qty: number }[]> = {};
         for (const r of b ?? []) (bundles[r.bundle_id] ??= []).push({ component_id: r.component_id, qty: r.qty });
-        return json({ rows: (data ?? []).map((p) => ({ ...p, bundle: bundles[p.id] ?? [] })) });
+        const sources: Record<string, { label: string; url: string }[]> = {};
+        for (const r of srcs ?? []) (sources[r.product_id] ??= []).push({ label: r.label, url: r.url });
+        return json({ rows: (data ?? []).map((p) => ({ ...p, bundle: bundles[p.id] ?? [], sources: sources[p.id] ?? [] })) });
       }
       case "product_status": { // publier / remettre en brouillon depuis la liste
         const id = str(body.id, 40);
@@ -1633,6 +1637,10 @@ Deno.serve(async (req) => {
           body.delivery_type = "key"; body.installer_path = null;
         }
         const dtype = DELIVERY_TYPES.includes(body.delivery_type) ? body.delivery_type : "key";
+        // liens fournisseurs (« où trouver la clé ») : privés, affichés seulement dans l'admin (produit + commandes)
+        const sourcesIn = Array.isArray(body.sources) ? (body.sources as { label?: unknown; url?: unknown }[]).slice(0, 30)
+          .map((r) => ({ label: str(r?.label, 80), url: str(r?.url, 1000) })).filter((r) => r.url) : null;
+        if (sourcesIn?.some((r) => !/^https?:\/\/[^\s]+$/i.test(r.url))) return json({ error: "lien_source_invalide" }, 400);
         // galerie : jusqu'à 3 photos en plus de la photo principale, seulement nos photos envoyées par l'admin ; chaque photo garde sa description
         const altsIn: unknown[] = Array.isArray(body.image_alts) ? body.image_alts : [];
         const galleryIn = (Array.isArray(body.gallery) ? body.gallery : []).map((u: unknown, i: number) => ({ u: str(u, 500), alt: str(altsIn[i + 1], 200) }))
@@ -1691,7 +1699,15 @@ Deno.serve(async (req) => {
             if (eb) return json({ error: eb.message }, 500);
           }
         }
-        return json({ row: { ...r.data, bundle: bundle ?? [] } });
+        if (sourcesIn) {
+          const { error: ed } = await db.from("product_sources").delete().eq("product_id", r.data.id);
+          if (ed) return json({ error: ed.message }, 500);
+          if (sourcesIn.length) {
+            const { error: es } = await db.from("product_sources").insert(sourcesIn.map((x, k) => ({ product_id: r.data.id, label: x.label, url: x.url, sort: k })));
+            if (es) return json({ error: es.message }, 500);
+          }
+        }
+        return json({ row: { ...r.data, bundle: bundle ?? [], sources: sourcesIn ?? [] } });
       }
 
       // ================= Avis clients =================

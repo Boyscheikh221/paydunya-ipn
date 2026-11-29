@@ -143,6 +143,8 @@
   .mono { font-family:ui-monospace,Consolas,monospace; }
   .low { color:var(--rouge); font-weight:700; }
   .item { border-top:1px dashed var(--ligne); padding:6px 0; }
+  .srclinks { margin-top:4px; padding:5px 8px; background:#f5f3ff; border-radius:8px; font-size:13px; line-height:1.6; }
+  .srclinks a { font-weight:700; word-break:break-word; }
   .item:first-child { border-top:0; padding-top:0; }
   .thumb { width:48px; height:48px; border-radius:8px; object-fit:cover; background:#eef2f7; display:block; }
   .preview { width:120px; height:90px; border-radius:10px; object-fit:cover; background:#eef2f7; border:1px solid var(--ligne); }
@@ -483,6 +485,12 @@
           <div class="small" style="font-weight:700;margin-bottom:6px">⭐ Produit d'exception (envoi à la main après le paiement)</div>
           <label class="check" style="margin:0"><input type="checkbox" id="pManKey"> 🔑 Clé envoyée à la main : rien ne part automatiquement, je clique « Envoyer la clé » dans la commande</label>
           <label class="check" id="pManLinkLbl" style="margin:6px 0 0"><input type="checkbox" id="pManLink"> 📎 Lien du logiciel envoyé à la main : je colle le lien dans la commande (pas de fichier à mettre ici)</label>
+        </div>
+        <div id="pSrcLinks" class="box" style="background:#f5f3ff;margin:10px 0 0;padding:12px">
+          <div class="small" style="font-weight:700;margin-bottom:4px">🔗 Où trouver la clé : liens fournisseurs (privé)</div>
+          <p class="small" style="margin:0 0 8px">Pour les produits que vous traitez à la main (GTA VI, MS Project, antivirus…). Mettez autant de liens que vous voulez, chacun avec un nom. Dans <b>Commandes</b>, chaque commande de ce produit affiche ces liens : un clic les ouvre dans un nouvel onglet. Ils ne sont visibles que dans l'admin, jamais sur le site ni dans les emails.</p>
+          <div id="pSrcRows"></div>
+          <button id="pSrcAdd" class="grey" type="button">+ Ajouter un lien</button>
         </div>
         <details id="pSeoBox" class="box" style="margin:10px 0 0;padding:12px">
           <summary style="cursor:pointer;font-weight:700">🔎 Référencement Google (facultatif)</summary>
@@ -1096,7 +1104,7 @@ const ERR = {
   fb_non_configure: "page Facebook pas encore connectée", fb_erreur: "Facebook a refusé la publication (voir le Journal)", deja_sur_facebook: "Déjà publié sur Facebook.",
   commande_deja_payee: "Commande déjà payée, impossible de l'annuler.", pas_de_facture: "Cette commande n'a pas de facture (pas encore payée, ou offerte).", deja_annulee: "Cette commande est déjà annulée.", cle_deja_envoyee: "Cette clé a déjà été envoyée.",
   not_delivered: "L'article n'est pas encore livré.", no_installer: "Ce produit n'a pas de fichier.", not_to_process: "Cet article n'est pas à traiter.",
-  produit_sans_stock: "Ce produit n'utilise pas de stock (type logiciel ou service).", fichier_obligatoire: "Choisissez ou envoyez le fichier du logiciel.",
+  produit_sans_stock: "Ce produit n'utilise pas de stock (type logiciel ou service).", fichier_obligatoire: "Choisissez ou envoyez le fichier du logiciel.", lien_source_invalide: "Chaque lien fournisseur doit commencer par https://",
   code_deja_utilise: "Ce nom est déjà utilisé, choisissez-en un autre.", nom_obligatoire: "Le nom est obligatoire.", panier_vide: "Ajoutez au moins un produit.", parent_invalide: "Une sous-catégorie doit être rangée dans une catégorie principale (un seul niveau).", email_deja_utilise: "Cet email est déjà celui d'un autre parrain.", deja_traite: "Ce versement a déjà été traité.", pas_en_installation: "Cet article n'attend plus l'installation.", rien_a_envoyer: "Rien à envoyer pour cette commande.", nom_invalide: "Nom du client trop court.", produit_introuvable: "Produit introuvable.",
 };
 
@@ -1832,6 +1840,13 @@ async function loadOrders() {
       // produit d'exception : lien du logiciel et/ou clé envoyés à la main
       const exP = products.find((x) => x.id === i.product_id);
       if (exP && exP.manual_key && i.status === "awaiting_install") box.append(el("br"), el("span", "🔑 Clé à envoyer par vous (le client attend)", "small"));
+      // liens fournisseurs du produit (privés, admin seulement) : où aller chercher la clé
+      const srcList = i.status === "cancelled" || o.status === "cancelled" ? [] : (exP?.sources || []);
+      if (srcList.length) {
+        const sb = el("div", null, "srclinks"); sb.append(el("span", "🔗 Où trouver la clé : ", "small"));
+        srcList.forEach((x, k) => { const a = Object.assign(el("a", (x.label || "Lien " + (k + 1)) + " ↗"), { href: x.url, target: "_blank", rel: "noopener noreferrer", title: x.url }); sb.append(k ? " · " : "", a); });
+        box.append(sb);
+      }
       if (i.manual_link_url) box.append(el("br"), el("span", "📎 Lien envoyé" + (i.manual_link_sent_at ? " le " + dt(i.manual_link_sent_at) : ""), "small"));
       if (exP && exP.manual_link && !["pending", "cancelled"].includes(o.status) && i.status !== "cancelled") acts.append(btn(i.manual_link_url ? "📎 Renvoyer un lien" : "📎 Envoyer le lien du logiciel", i.manual_link_url ? "grey" : "green", async () => {
         const url = await uiPrompt("Lien de téléchargement de « " + i.product_name + " » pour " + (o.customer_name || o.email) + " (https://…).\nLe client le reçoit par email et le voit sur sa page de commande.", i.manual_link_url || "");
@@ -1979,6 +1994,20 @@ function packRow(r = {}) {
   $("pPackRows").append(row);
 }
 $("pPackAdd").addEventListener("click", () => packRow());
+// liens fournisseurs (privés) : un nom + un lien par ligne, autant que voulu
+function srcRow(r = {}) {
+  const row = el("div", null, "bar srcrow"); row.style.margin = "4px 0"; row.style.flexWrap = "wrap";
+  const lab = Object.assign(document.createElement("input"), { value: r.label || "", maxLength: 80, placeholder: "Nom (ex. Fournisseur G2A)" }); lab.style.flex = "1 1 160px";
+  const url = Object.assign(document.createElement("input"), { type: "url", value: r.url || "", maxLength: 1000, placeholder: "https://…" }); url.style.flex = "3 1 240px";
+  const open = btn("↗ Tester", "grey", () => { const u = url.value.trim(); if (/^https?:\/\/\S+$/i.test(u)) window.open(u, "_blank", "noopener"); else toast("Le lien doit commencer par https://"); });
+  row.append(lab, url, open, btn("✖", "grey", () => row.remove()));
+  $("pSrcRows").append(row);
+}
+$("pSrcAdd").addEventListener("click", () => { srcRow(); $("pSrcRows").lastChild.querySelector("input").focus(); });
+function setSources(list) { $("pSrcRows").replaceChildren(); for (const r of list || []) srcRow(r); if (!$("pSrcRows").children.length) srcRow(); }
+function srcPayload() {
+  return [...$("pSrcRows").children].map((r) => { const [a, b] = r.querySelectorAll("input"); return { label: a.value.trim(), url: b.value.trim() }; }).filter((x) => x.url);
+}
 function packPayload() {
   return [...$("pPackRows").children].map((r) => ({ component_id: r.querySelector("select").value, qty: Number(r.querySelector("input").value) || 1 })).filter((x) => x.component_id);
 }
@@ -2216,14 +2245,14 @@ function editProduct(p) {
   $("pType").value = p.delivery_type === "physical" ? "key" : isPack(p) ? "pack" : p.delivery_type; $("pLink").value = ext ? p.installer_path : ""; $("pKeys").value = ""; resetKind("pKeys"); fillSrc(p); keysInfo(p);
   syncType(); loadFiles(ext ? "" : p.installer_path || "").catch(() => {});
   $("pAuto").checked = p.auto_deliver !== false; $("pActive").value = p.active ? "1" : "0"; $("pFeatured").checked = p.featured;
-  $("pLow").value = p.low_stock_threshold; $("pSort").value = p.sort || 0; $("pTpl").value = p.email_template_id || ""; $("pTwo").checked = !!p.two_step; $("pInstTpl").value = p.install_template_id || ""; twoVis(); $("pManKey").checked = !!p.manual_key; $("pManLink").checked = !!p.manual_link;
+  $("pLow").value = p.low_stock_threshold; $("pSort").value = p.sort || 0; $("pTpl").value = p.email_template_id || ""; $("pTwo").checked = !!p.two_step; $("pInstTpl").value = p.install_template_id || ""; twoVis(); $("pManKey").checked = !!p.manual_key; $("pManLink").checked = !!p.manual_link; setSources(p.sources);
   openForm("products"); $("pForm").scrollIntoView({ behavior: "smooth" });
 }
 function resetProduct() {
   $("pFormTitle").textContent = "Nouveau produit";
   for (const id of ["pId", "pName", "pPrice", "pCompare", "pWholesale", "pDesc", "pImg", "pFile"]) $(id).value = "";
   $("pCat").value = ""; $("pType").value = "key"; $("pPackRows").replaceChildren(); $("pKeysNote").value = ""; $("pPhysical").checked = false; $("pQty").value = ""; $("pWeight").value = ""; $("pSku").value = ""; $("pSeoT").value = ""; $("pSeoD").value = ""; seoPrev(); $("pLink").value = ""; $("pKeys").value = ""; resetKind("pKeys"); fillSrc(null); keysInfo(null); syncType(); setPhotos([]);
-  $("pAuto").checked = true; $("pActive").value = "1"; $("pFeatured").checked = false; $("pLow").value = 5; $("pSort").value = 0; $("pTpl").value = ""; $("pTwo").checked = false; $("pInstTpl").value = ""; twoVis(); $("pManKey").checked = false; $("pManLink").checked = false;
+  $("pAuto").checked = true; $("pActive").value = "1"; $("pFeatured").checked = false; $("pLow").value = 5; $("pSort").value = 0; $("pTpl").value = ""; $("pTwo").checked = false; $("pInstTpl").value = ""; twoVis(); $("pManKey").checked = false; $("pManLink").checked = false; setSources([]);
 }
 $("pReset").addEventListener("click", resetProduct);
 async function saveProduct(publish) {
@@ -2236,11 +2265,13 @@ async function saveProduct(publish) {
     const phys = $("pPhysical").checked, link = $("pLink").value.trim(), pack = !phys && $("pType").value === "pack";
     if (link && !/^https:\/\/\S+$/i.test(link)) return toast("Le lien doit commencer par https://");
     const bundle = pack ? packPayload() : [];
+    const sources = srcPayload();
+    if (sources.some((x) => !/^https?:\/\/\S+$/i.test(x.url))) return toast("Chaque lien fournisseur doit commencer par https://");
     if (pack && bundle.length < 2) return toast("Un pack doit contenir au moins 2 produits.");
     const saved = await api({ action: "product_save", id: $("pId").value || undefined, name: $("pName").value, category_id: $("pCat").value, stock_qty: $("pQty").value,
       price_fcfa: $("pPrice").value, compare_price_fcfa: $("pCompare").value, wholesale_price_fcfa: $("pWholesale").value, description: $("pDesc").value, image_url: photoUrls()[0] || "", gallery: photoUrls().slice(1), image_alts: photoAlts(),
       delivery_type: phys ? "physical" : pack ? "key" : $("pType").value, installer_path: pack ? "" : link || $("pFile").value, bundle, auto_deliver: $("pAuto").checked, active: $("pActive").value === "1", sku: $("pSku").value, weight_g: $("pWeight").value, seo_title: $("pSeoT").value, seo_description: $("pSeoD").value,
-      featured: $("pFeatured").checked, low_stock_threshold: $("pLow").value, sort: $("pSort").value, email_template_id: $("pTpl").value, two_step: $("pTwo").checked, manual_key: !phys && $("pManKey").checked, manual_link: !phys && $("pManLink").checked && ["key_file", "file", "pack"].includes($("pType").value), install_template_id: $("pInstTpl").value, key_source_id: pack || phys ? "" : $("pSrc").value });
+      featured: $("pFeatured").checked, low_stock_threshold: $("pLow").value, sort: $("pSort").value, email_template_id: $("pTpl").value, two_step: $("pTwo").checked, manual_key: !phys && $("pManKey").checked, manual_link: !phys && $("pManLink").checked && ["key_file", "file", "pack"].includes($("pType").value), install_template_id: $("pInstTpl").value, key_source_id: pack || phys ? "" : $("pSrc").value, sources });
     let msg = "Produit enregistré ✔";
     if (!phys && !pack && STOCK_TYPES.includes($("pType").value) && $("pKeys").value.trim()) {
       const kp = kindPayload("pKeys");
