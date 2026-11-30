@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Article — licenceoff.com</title>
+<script>/* ambiance de lecture choisie par le visiteur (avant l'affichage, pour éviter un flash) */try{var m=localStorage.getItem("lo_mood");document.documentElement.dataset.mood=/^(nuit|blanc|creme)$/.test(m)?m:"nuit"}catch(e){document.documentElement.dataset.mood="nuit"}</script>
 <link rel="stylesheet" href="/shop.css?v=38">
 <link rel="icon" type="image/png" sizes="192x192" href="/img/profil-192.png"><link rel="icon" type="image/png" sizes="48x48" href="/img/profil-48.png"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <meta property="og:image" content="https://www.licenceoff.com/img/partage.jpg">
@@ -44,7 +45,7 @@ LO.boutique({ action: "post", slug }).then((d) => {
       r ? el("a", { class: "post-rub", href: rubLink, text: r.name }) : null,
       el("h1", { text: p.title }),
       p.excerpt ? el("p", { class: "lead", text: p.excerpt }) : null,
-      el("div", { class: "post-meta" }, el("span", { text: "Par l'équipe licenceoff" }), el("span", { text: date }), el("span", { text: p.minutes + " min de lecture" }))),
+      el("div", { class: "post-meta" }, el("span", { text: "Par l'équipe licenceoff" }), el("span", { text: date }), el("span", { text: p.minutes + " min de lecture" }), moodPicker())),
     LO.ytId(p.cover_video) ? el("div", { class: "cv" }, LO.ytEmbed(p.cover_video)) : p.cover_url ? el("div", { class: "cv" }, el("img", { src: p.cover_url, alt: p.title, fetchpriority: "high", decoding: "async" })) : null,
     toc,
     content,
@@ -63,6 +64,21 @@ LO.boutique({ action: "post", slug }).then((d) => {
   addEventListener("scroll", prog, { passive: true }); addEventListener("resize", prog); prog();
   readTracking(p, r);
 }).catch(() => $("#view").replaceChildren(el("p", { text: "Erreur de chargement." })));
+
+// Ambiance de lecture : nuit (par défaut), blanc ou crème ; le choix reste dans le navigateur du visiteur
+function moodPicker() {
+  const { el } = LO, root = document.documentElement;
+  const moods = [["nuit", "Nuit", "#0f1420"], ["blanc", "Blanc", "#ffffff"], ["creme", "Crème", "#FBF7EE"]];
+  const box = el("div", { class: "mood", role: "group", "aria-label": "Ambiance de lecture" }, el("span", { class: "lbl", text: "Ambiance" }));
+  for (const [k, name, sw] of moods) {
+    const b = el("button", { type: "button", "aria-pressed": String(root.dataset.mood === k), text: name, style: "--sw:" + sw, onclick: () => {
+      root.dataset.mood = k; try { localStorage.setItem("lo_mood", k); } catch (_) {}
+      box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    } });
+    box.append(b);
+  }
+  return box;
+}
 
 // Mesure de lecture (pour le tableau de bord « Pages & blog ») : temps passé onglet visible, jusqu'où l'article est lu,
 // clic vers la boutique. Envoyé une fois en quittant la page. Aucun nom, aucune IP ; identifiant de visite seulement si cookies acceptés.
