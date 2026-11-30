@@ -1611,7 +1611,11 @@ async function handle(req: Request): Promise<Response> {
       const { data: o } = await db.from("orders").select("id, customer_name").eq("public_token", token).maybeSingle();
       if (!o) return json({ error: "not_found" }, 404);
       const { data: it } = await db.from("order_items").select("id, product_id, status").eq("id", itemId).eq("order_id", o.id).maybeSingle();
-      if (!it || it.status !== "delivered" || !it.product_id) return json({ error: "pas_encore_livre" }, 400);
+      if (!it || !it.product_id) return json({ error: "pas_encore_livre" }, 400);
+      if (it.status !== "delivered") { // pack en cours de libération : avis possible dès la 2e clé
+        const { count } = await db.from("license_keys").select("id", { count: "exact", head: true }).eq("order_item_id", it.id);
+        if (it.status !== "awaiting_install" || (count ?? 0) < 2) return json({ error: "pas_encore_livre" }, 400);
+      }
       const name = str(body.name, 40) || String(o.customer_name ?? "Client").split(/\s+/)[0];
       const { error } = await db.from("product_reviews").insert({ product_id: it.product_id, order_item_id: it.id, name, rating, comment: str(body.comment, 1000) || null });
       if (error) return json({ error: error.message.includes("duplicate") ? "deja_note" : "error" }, 400);
@@ -1794,13 +1798,14 @@ async function handle(req: Request): Promise<Response> {
           return {
             name: i.product_name, slug: i.products?.slug ?? null, image_url: i.products?.image_url ?? "",
             delivery_type: i.delivery_type, unit_price: i.unit_price, quantity: i.quantity, status: i.status,
-            keys: i.status === "delivered" && !needName ? (keysByItem[i.id] ?? []) : [],
-            key_names: i.status === "delivered" && !needName ? (keyNamesByItem[i.id] ?? []) : [],
+            // pack libéré clé par clé : les clés déjà libérées s'affichent avant la livraison complète de l'article
+            keys: (i.status === "delivered" || i.status === "awaiting_install") && !needName ? (keysByItem[i.id] ?? []) : [],
+            key_names: (i.status === "delivered" || i.status === "awaiting_install") && !needName ? (keyNamesByItem[i.id] ?? []) : [],
             pack_downloads: ["delivered", "awaiting_install"].includes(i.status) ? (packLinks[i.id] ?? []).map((l) => {
               const st = linkState(l);
               return { name: l.products?.name ?? "", state: st, token: st === "ready" ? l.token : null };
             }) : [],
-            keys_hidden: i.status === "delivered" && needName && (keysByItem[i.id] ?? []).length > 0, download,
+            keys_hidden: (i.status === "delivered" || i.status === "awaiting_install") && needName && (keysByItem[i.id] ?? []).length > 0, download,
             id: i.id,
             // produit d'exception : la clé est envoyée par l'admin (pas de bouton client) ; lien du logiciel envoyé à la main
             can_claim: i.status === "awaiting_install" && !i.claim_requested_at && !i.products?.manual_key && !(i.products?.manual_link && !i.manual_link_url),
@@ -1809,7 +1814,8 @@ async function handle(req: Request): Promise<Response> {
             link_by_team: paid && !!i.products?.manual_link && !i.manual_link_url && i.status !== "cancelled",
             claimed: !!i.claim_requested_at && i.status !== "delivered",
             reviewed: reviewedIds.has(i.id),
-            can_review: i.status === "delivered" && !!i.products?.slug && !reviewedIds.has(i.id),
+            // avis demandé à la libération de la clé ; pack : à partir de la 2e clé libérée
+            can_review: (i.status === "delivered" || (i.status === "awaiting_install" && (keysByItem[i.id] ?? []).length >= 2)) && !needName && !!i.products?.slug && !reviewedIds.has(i.id),
           };
         }),
       });
