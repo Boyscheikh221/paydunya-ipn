@@ -1725,7 +1725,8 @@ async function handle(req: Request): Promise<Response> {
       const packLinks: Record<string, any[]> = {};
       const prodOf = Object.fromEntries(items.map((i) => [i.id, i.product_id]));
       let keysLater = false;
-      if (paid && ids.length) {
+      // clé verrouillée (pas encore payé) : on lit aussi les liens du logiciel (les clés ne s'affichent que sur un article livré ou en installation)
+      if ((paid || (o.status === "pending" && !!o.key_locked)) && ids.length) {
         const { data: ks } = await db.from("license_keys").select("order_item_id, key_value, product_id, sent_at, products(name)").in("order_item_id", ids).order("sent_at");
         // pack : clés libérées à des moments différents → le client revient chercher la suivante (« Rebonjour »)
         const times = (ks ?? []).map((k) => new Date(k.sent_at ?? 0).getTime()).filter((t) => t > 0);
