@@ -366,13 +366,14 @@ body.no-wa .to-top { bottom: 20px; }
    3 ambiances au choix du visiteur (bouton « Ambiance » sous le titre, choix gardé dans son navigateur) :
    nuit (par défaut, comme l'aperçu validé), blanc, crème (couleurs de la boutique). */
 html[data-mood] body { background: var(--a-bg); }
-html[data-mood="nuit"] { --a-bg: #0f1420; --a-card: #141b2d; --a-ink: #e8ebf2; --a-soft: #a3abbb; --a-title: #ffffff; --a-h2: #7ea0ff; --a-link: #9db7ff;
+html[data-mood="nuit"] { --a-bg: #0f1420; --a-card: #141b2d; --a-ink: #e8ebf2; --a-soft: #b9c1d0; --a-lead: #dfe4ee; --a-title: #ffffff; --a-h2: #7ea0ff; --a-link: #9db7ff;
   --a-line: #2a3350; --a-panel: #18203a; --a-panel-b: #2a3a66; --a-code: #22305a; --a-code-ink: #c9d6ff; --a-zebra: #161e33; --a-orange: #f28c1b; --a-on-orange: #1b1206; --a-shadow: 0 6px 22px rgba(0,0,0,.35); }
-html[data-mood="blanc"] { --a-bg: #ffffff; --a-card: #ffffff; --a-ink: #141821; --a-soft: #5b6270; --a-title: #0F2A6B; --a-h2: #1e4fd8; --a-link: #1e4fd8;
+html[data-mood="blanc"] { --a-lead: #3d4452; --a-bg: #ffffff; --a-card: #ffffff; --a-ink: #141821; --a-soft: #5b6270; --a-title: #0F2A6B; --a-h2: #1e4fd8; --a-link: #1e4fd8;
   --a-line: #dde3ee; --a-panel: #f2f5fc; --a-panel-b: #d6e0f3; --a-code: #eaf0fc; --a-code-ink: #163E94; --a-zebra: #f8fafd; --a-orange: #f28c1b; --a-on-orange: #1b1206; --a-shadow: 0 4px 16px rgba(15,42,107,.08); }
-html[data-mood="creme"] { --a-bg: #FBF7EE; --a-card: #ffffff; --a-ink: #1c2740; --a-soft: #4b5a73; --a-title: #0F2A6B; --a-h2: #1E4FB8; --a-link: #1E4FB8;
+html[data-mood="creme"] { --a-lead: #34425c; --a-bg: #FBF7EE; --a-card: #ffffff; --a-ink: #1c2740; --a-soft: #4b5a73; --a-title: #0F2A6B; --a-h2: #1E4FB8; --a-link: #1E4FB8;
   --a-line: #e6e1d6; --a-panel: #E8F1FC; --a-panel-b: #cfe0f7; --a-code: #E8F1FC; --a-code-ink: #163E94; --a-zebra: #fcfbf7; --a-orange: #F5A21B; --a-on-orange: #1b1206; --a-shadow: 0 6px 22px rgba(15,42,107,.10); }
-html[data-mood] .post-v2 { color: var(--a-ink); }
+html[data-mood] .post-v2 { color: var(--a-ink); color-scheme: light; }
+html[data-mood="nuit"] .post-v2 { color-scheme: dark; }
 article.post.post-v2 { max-width: 800px; padding: 8px 16px 48px; }
 .post-v2 .crumbs { margin-top: 14px; color: var(--a-soft); }
 .post-v2 .crumbs a { color: var(--a-link); }
@@ -380,7 +381,7 @@ article.post.post-v2 { max-width: 800px; padding: 8px 16px 48px; }
 .post-v2 .post-head { margin: 8px 0 18px; }
 .post-v2 .post-head .post-rub { font-size: 13px; padding: 4px 12px; margin: 0 0 10px; background: var(--a-panel); color: var(--a-link); }
 .post-v2 h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.1; letter-spacing: -.02em; margin: 0 0 14px; color: var(--a-title); }
-.post-v2 .lead { font-size: 19px; line-height: 1.55; color: var(--a-soft); margin: 0 0 16px; padding-left: 14px; border-left: 4px solid var(--a-orange); }
+.post-v2 .lead { font-size: 19px; line-height: 1.55; color: var(--a-lead); font-weight: 600; margin: 0 0 16px; padding-left: 14px; border-left: 4px solid var(--a-orange); }
 .post-v2 .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 0; font-size: 14px; color: var(--a-soft); font-weight: 600; }
 .post-v2 .post-meta > span:not(:last-of-type)::after { content: "·"; margin: 0 8px; opacity: .6; }
 /* choix de l'ambiance */
