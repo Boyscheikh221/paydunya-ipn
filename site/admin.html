@@ -162,6 +162,17 @@
   .keynote a { display:inline-flex; align-items:center; min-height:32px; padding:2px 10px; margin:2px 0; border-radius:999px; background:#f5f3ff; border:1px solid #c4b5fd; color:#4c1d95; font-weight:700; text-decoration:none; }
   .keynote a:hover { background:#ede9fe; } .keynote a:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
   @media (max-width:640px) { .keynote a { min-height:44px; } }
+  /* pack : cadre des clés à libérer une à une */
+  .packkeys { margin-top:8px; padding:10px 12px; border:1px solid #bbf7d0; background:#f0fdf4; border-radius:10px; }
+  .packkeys .pk-title { font-weight:800; margin-bottom:6px; }
+  .packkeys ol { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  .pk-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 10px; background:#fff; border:1px solid var(--ligne); border-radius:8px; }
+  .pk-row.done { background:#f8fafc; }
+  .pk-name { flex:1 1 200px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .pk-num { display:inline-block; min-width:52px; text-align:center; padding:2px 8px; border-radius:999px; background:var(--nuit); color:#fff; font-size:12px; font-weight:700; }
+  .pk-state { font-size:13px; font-weight:700; } .pk-state.ok { color:var(--vert); } .pk-state.wait { color:#92400e; }
+  .pk-row button { min-height:40px; }
+  @media (max-width:640px) { .pk-row button { min-height:44px; width:100%; } }
   /* clients marqués */
   .flag { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; margin:2px 0; }
   .flag.watch { background:#fef3c7; color:#92400e; border:1px solid #f59e0b; }
@@ -1910,18 +1921,39 @@ async function loadOrders() {
       // pack : libérer les clés une à une (chaque produit du pack a son bouton)
       const packP = products.find((x) => x.id === i.product_id);
       const packOpen = isPack(packP) && !["pending", "cancelled"].includes(o.status) && ["awaiting_install", "waiting_stock", "to_process", "pending"].includes(i.status);
-      if (packOpen) for (const c of packP.bundle) {
-        const cp = products.find((x) => x.id === c.component_id), nm = cp ? cp.name : "produit";
-        const have = (i.license_keys || []).filter((k) => k.product_id === c.component_id).length;
-        if (have >= i.quantity * c.qty) acts.append(el("span", "✔ Clé « " + nm + " » libérée", "small"));
-        else acts.append(btn("🔑 Libérer la clé « " + nm + " »", "green", async () => {
-          if (!await uiConfirm("Libérer la clé « " + nm + " » pour " + (o.customer_name || o.email) + " ?\nLe client la reçoit par email et la voit sur sa page de commande. Les autres clés du pack restent cachées.")) return;
-          await run({ action: "item_release_component", id: i.id, component_id: c.component_id }, "Clé « " + nm + " » libérée ✔", reload)();
-        }));
+      // pack : un cadre « Clés du pack », une ligne par produit avec son état et son bouton « Libérer »
+      if (isPack(packP) && o.status !== "cancelled" && i.status !== "cancelled") {
+        const panel = el("div", null, "packkeys"), list = el("ol");
+        panel.append(el("div", "🔑 Clés du pack", "pk-title"));
+        const waitPay = o.status === "pending";
+        let left = 0;
+        packP.bundle.forEach((c, n) => {
+          const cp = products.find((x) => x.id === c.component_id), nm = cp ? cp.name : "produit";
+          const need = i.quantity * c.qty, have = (i.license_keys || []).filter((k) => k.product_id === c.component_id).length;
+          const done = have >= need || i.status === "delivered";
+          const li = el("li", null, "pk-row" + (done ? " done" : ""));
+          const lab = el("div", null, "pk-name"); lab.append(el("span", "Clé " + (n + 1), "pk-num"), el("strong", nm), need > 1 ? el("span", " (" + Math.min(have, need) + "/" + need + ")", "small") : "");
+          li.append(lab);
+          if (done) li.append(el("span", "✔ Libérée : le client l'a reçue", "pk-state ok"));
+          else {
+            left++;
+            const b = btn("🔑 Libérer la clé " + (n + 1), "green", async () => {
+              if (!await uiConfirm("Libérer la clé " + (n + 1) + " : « " + nm + " » pour " + (o.customer_name || o.email) + " ?\n\nLe client la reçoit par email et la voit sur sa page de commande. Les autres clés du pack restent cachées.")) return;
+              await run({ action: "item_release_component", id: i.id, component_id: c.component_id }, "Clé « " + nm + " » libérée ✔ Email envoyé au client", reload)();
+            });
+            b.setAttribute("aria-label", "Libérer la clé " + (n + 1) + " : " + nm);
+            if (waitPay || !packOpen) { b.disabled = true; b.title = "Validez d'abord le paiement"; }
+            li.append(el("span", "En attente", "pk-state wait"), b);
+          }
+          list.append(li);
+        });
+        panel.append(list);
+        if (waitPay && left) panel.append(el("div", "Les boutons s'activent quand vous cliquez « ✔ Payé : livrer la commande » (aucune clé n'est visible avant le paiement).", "small"));
+        box.append(panel);
       }
       // produit d'exception : lien du logiciel et/ou clé envoyés à la main
       const exP = products.find((x) => x.id === i.product_id);
-      if (exP && exP.manual_key && i.status === "awaiting_install") box.append(el("br"), el("span", "🔑 Clé à envoyer par vous (le client attend)", "small"));
+      if (exP && exP.manual_key && !isPack(exP) && i.status === "awaiting_install") box.append(el("br"), el("span", "🔑 Clé à envoyer par vous (le client attend)", "small"));
       // liens fournisseurs du produit (privés, admin seulement) : où aller chercher la clé
       const srcList = i.status === "cancelled" || o.status === "cancelled" ? [] : (exP?.sources || []);
       if (srcList.length) {
