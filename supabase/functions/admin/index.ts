@@ -1218,7 +1218,7 @@ Deno.serve(async (req) => {
           const { data: mp } = await db.from("products").select("manual_key").eq("id", str(body.product_id, 40)).maybeSingle();
           if (!mp?.manual_key) await db.from("order_items").update({ claim_requested_at: new Date().toISOString() }).eq("order_id", c.o.id);
           await db.from("orders").update({ key_locked: true, payment_ref: str(body.payment_ref, 100) || null }).eq("id", c.o.id);
-          await lockedDownloads(c.o.id); // le logiciel part tout de suite (le client installe pendant qu'il paie), la clé reste verrouillée
+          if (body.send_link !== false) await lockedDownloads(c.o.id); // case « Envoyer aussi le lien du logiciel » ; décochée : lien verrouillé aussi. Le logiciel part tout de suite (le client installe pendant qu'il paie), la clé reste verrouillée
           const units = await keyUnits([str(body.product_id, 40)]);
           const u = units[str(body.product_id, 40)];
           const stock = u?.unlimited ? 9999 : u?.units ?? 0;

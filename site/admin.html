@@ -890,7 +890,8 @@
           <select id="mMode"><option value="link">1. Le lien de téléchargement d'abord (la clé ensuite, avec un bouton)</option><option value="key">La clé directement (sans lien de téléchargement)</option></select></div>
         <div style="margin:6px 0"><label>💳 Le client a-t-il déjà payé ?</label>
           <select id="mPaid"><option value="no" selected>🔒 Non, pas encore : clé verrouillée (le client ne voit aucune clé tant que je n'ai pas validé le paiement)</option><option value="yes">✅ Oui, j'ai reçu le paiement : envoyer maintenant</option></select>
-          <div class="small">Verrouillée : le client reçoit seulement un email « votre clé vous attend », sans clé ni lien. Vous la débloquez dans Commandes avec « 🔓 Débloquer la clé » quand il a payé.</div></div>
+          <div class="small">Verrouillée : le client reçoit un email « votre clé vous attend », sans la clé. Vous la débloquez dans Commandes avec « 🔓 Débloquer la clé » quand il a payé.</div>
+          <label class="check" id="mLinkBox"><input type="checkbox" id="mLink" checked> Envoyer aussi le lien du logiciel (le client peut installer en attendant ; décochez pour verrouiller aussi le lien)</label></div>
         <label class="check"><input type="checkbox" id="mMail" checked> Envoyer l'email au client</label>
         <div class="small" id="mTplInfo" style="margin:4px 0"></div>
         <div class="bar" style="margin-top:8px"><button id="mSend" class="green">Envoyer la clé</button></div>
@@ -3254,6 +3255,7 @@ function mAmountInfo() {
   return u * qty;
 }
 $("mAmount").addEventListener("input", mAmountInfo); $("mQty").addEventListener("input", mAmountInfo);
+$("mPaid").addEventListener("change", () => $("mLinkBox").classList.toggle("hidden", $("mPaid").value === "yes"));
 $("mAmountReset").addEventListener("click", () => { const p = products.find((x) => x.id === $("mProd").value); if (p) $("mAmount").value = p.price_fcfa; mAmountInfo(); });
 async function loadSend() { await loadRefs(); fillProdSelect("mProd", "mTplInfo"); fillProdSelect("sProd", "sTplInfo"); }
 $("mSend").addEventListener("click", async () => {
@@ -3264,14 +3266,14 @@ $("mSend").addEventListener("click", async () => {
   const b = $("mSend"); b.disabled = true;
   try {
     const d = await api({ action: "manual_send", product_id: $("mProd").value, qty: Number($("mQty").value) || 1, email: $("mEmail").value, name: $("mName").value,
-      phone: $("mPhone").value, amount_fcfa: amt, fees_fcfa: $("mFees").value, payment_method: $("mMethod").value, payment_ref: $("mRef").value, channel: $("mChannel").value, mode: $("mPaid").value !== "yes" ? "locked" : $("mMode").value, send_email: $("mMail").checked });
+      phone: $("mPhone").value, amount_fcfa: amt, fees_fcfa: $("mFees").value, payment_method: $("mMethod").value, payment_ref: $("mRef").value, channel: $("mChannel").value, mode: $("mPaid").value !== "yes" ? "locked" : $("mMode").value, send_link: $("mLink").checked, send_email: $("mMail").checked });
     const r = $("mResult"); r.classList.remove("hidden");
     const parts = [el("strong", "Commande " + d.order.ref + " enregistrée."), el("br")];
     if (d.locked) {
       parts.push("🔒 Clé verrouillée : la commande reste « en attente de paiement ». Quand le client a payé, allez dans Commandes et cliquez « 🔓 Débloquer la clé » : la clé part par email.", el("br"));
       if (d.stock < (Number($("mQty").value) || 1)) parts.push(el("span", "⚠️ Pas assez de clés en stock pour ce produit en ce moment : ajoutez-en avant de débloquer."), el("br"));
       parts.push(d.email ? (d.email.sent ? "✔ Email « votre clé vous attend » envoyé à " + d.order.email : "⚠️ Email non envoyé : " + (ERR[d.email.reason] || d.email.reason)) : "Email non envoyé (case décochée).");
-      $("mPaid").value = "no";
+      $("mPaid").value = "no"; $("mLink").checked = true; $("mLinkBox").classList.remove("hidden");
     } else if (d.result && d.result.reason === "out_of_stock") parts.push(el("span", "⚠️ Plus de clé en stock pour ce produit : ajoutez-en dans l'onglet Stock, la commande partira toute seule (email compris)."));
     else {
       if (d.keys && d.keys.length) { parts.push("Clé(s) envoyée(s) :", el("br")); for (const k of d.keys) parts.push(el("span", k, "mono"), el("br")); }
