@@ -262,27 +262,48 @@ const LO = (() => {
   const ytId = (u) => { const m = String(u || "").trim().match(/^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/); return m ? m[1] : null; };
   const ytThumb = (u) => { const v = ytId(u); return v ? "https://i.ytimg.com/vi/" + v + "/hqdefault.jpg" : null; };
   const ytEmbed = (u) => { const v = ytId(u); return v ? el("div", { class: "video" }, el("iframe", { src: "https://www.youtube-nocookie.com/embed/" + v, title: "Vidéo", loading: "lazy", allow: "accelerometer; encrypted-media; picture-in-picture", allowfullscreen: "" })) : null; };
-  function richText(src) {
+  // Mise en forme reconnue : ## titre, ### sous-titre, - liste, 1. liste, > encadré, --- séparateur, **gras**, *italique*,
+  // `code`, [lien](adresse), ![image](adresse), lien YouTube seul sur sa ligne, tableaux | a | b | (1re ligne = en-têtes).
+  // opt.faq : sous un titre « Questions fréquentes » (ou « FAQ »), chaque ### devient une question qui s'ouvre au clic.
+  const slugId = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "partie";
+  function richText(src, opt = {}) {
     const frag = document.createDocumentFragment();
     const okUrl = (u) => /^(https?:\/\/|\/)/.test(u);
     const inline = (txt) => {
       const span = document.createDocumentFragment();
-      const re = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*|[a-z0-9-]+\.html[^\s)]*)\)/g;
+      const re = /\*\*(.+?)\*\*|\*(.+?)\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*|[a-z0-9-]+\.html[^\s)]*)\)/g;
       let last = 0, m;
       while ((m = re.exec(txt))) {
         if (m.index > last) span.append(txt.slice(last, m.index));
         if (m[1]) span.append(el("strong", { text: m[1] }));
         else if (m[2]) span.append(el("em", { text: m[2] }));
-        else { const ext = /^https?:/.test(m[4]) && !/licenceoff\.com/.test(m[4]); span.append(el("a", ext ? { href: m[4], text: m[3], rel: "noopener", target: "_blank" } : { href: m[4], text: m[3] })); }
+        else if (m[3]) span.append(el("code", { text: m[3] }));
+        else { const ext = /^https?:/.test(m[5]) && !/licenceoff\.com/.test(m[5]); span.append(el("a", ext ? { href: m[5], text: m[4], rel: "noopener", target: "_blank" } : { href: m[5], text: m[4] })); }
         last = re.lastIndex;
       }
       if (last < txt.length) span.append(txt.slice(last));
       return span;
     };
-    const yt = ytId;
-    let list = null, listTag = "";
+    // | a | b | → cases ; la ligne |---|---| sépare les en-têtes du reste
+    const cells = (l) => l.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+    const isSep = (l) => /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(l);
+    function table(rows) {
+      let head = null, body = rows;
+      if (rows.length > 1 && isSep(rows[1])) { head = cells(rows[0]); body = rows.slice(2); }
+      body = body.filter((l) => !isSep(l)).map(cells);
+      const n = Math.max(head ? head.length : 0, ...body.map((r) => r.length));
+      const t = el("table", { class: head ? "stack" : "" });
+      if (head) t.append(el("thead", {}, el("tr", {}, ...Array.from({ length: n }, (_, i) => el("th", { scope: "col" }, inline(head[i] || ""))))));
+      t.append(el("tbody", {}, ...body.map((r) => el("tr", {}, ...Array.from({ length: n }, (_, i) => {
+        const c = el("td", {}, inline(r[i] || "")); if (head && head[i]) c.dataset.l = head[i].replace(/\*\*|`/g, ""); return c; })))));
+      return el("div", { class: "table-wrap" }, t);
+    }
+    const yt = ytId, used = {};
+    let list = null, listTag = "", rows = null;
     for (const raw of String(src || "").split(/\r?\n/)) {
       const line = raw.trim();
+      if (line.startsWith("|")) { (rows || (rows = [])).push(line); list = null; continue; }
+      if (rows) { frag.append(table(rows)); rows = null; }
       const ul = /^[-*] /.test(line), ol = /^\d+[.)] /.test(line);
       if (ul || ol) {
         const t = ul ? "ul" : "ol";
@@ -308,10 +329,28 @@ const LO = (() => {
       if (line === "---") frag.append(el("hr"));
       else if (line.startsWith("> ")) frag.append(el("blockquote", {}, inline(line.slice(2))));
       else if (line.startsWith("### ")) frag.append(el("h3", {}, inline(line.slice(4))));
-      else if (line.startsWith("## ")) frag.append(el("h2", {}, inline(line.slice(3))));
+      else if (line.startsWith("## ")) {
+        let id = slugId(line.slice(3).replace(/[*`]/g, "")); used[id] = (used[id] || 0) + 1; if (used[id] > 1) id += "-" + used[id];
+        frag.append(el("h2", { id }, inline(line.slice(3))));
+      }
       else frag.append(el("p", {}, inline(line)));
     }
+    if (rows) frag.append(table(rows));
+    if (opt.faq) faqify(frag);
     return frag;
+  }
+  // « Questions fréquentes » : chaque ### + son texte → <details class="faq"> (ouvert/fermé au clic, lisible au clavier)
+  function faqify(frag) {
+    const kids = [...frag.childNodes];
+    let inFaq = false, box = null;
+    for (const n of kids) {
+      if (n.tagName === "H2") { inFaq = /questions?\s+fr[ée]quentes|^\s*faq\b/i.test(n.textContent); box = null; if (inFaq) n.classList.add("faq-title"); continue; }
+      if (!inFaq) continue;
+      if (n.tagName === "H3") {
+        box = el("details", { class: "faq" }, el("summary", {}, ...n.childNodes), el("div", { class: "faq-a" }));
+        n.replaceWith(box);
+      } else if (box) box.lastChild.append(n);
+    }
   }
 
   // ---------- cookies : choix du visiteur (accepter / refuser) ----------

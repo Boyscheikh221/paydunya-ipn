@@ -217,6 +217,9 @@
   #bContent.drop { outline:3px dashed #F5A21B; }
   .bpreview { border:1px solid #dbe3ef; border-radius:10px; padding:16px 20px; background:#fff; font-size:16px; line-height:1.7; max-height:520px; overflow:auto; }
   .bpreview img { max-width:100%; border-radius:10px; } .bpreview figure { margin:16px 0; } .bpreview figcaption { text-align:center; color:#6b7690; font-size:13px; }
+  .bpreview h2 { color:#1E4FB8; } .bpreview code { background:#E8F1FC; padding:1px 5px; border-radius:4px; font-size:.9em; }
+  .bpreview table { border-collapse:collapse; width:100%; font-size:14px; margin:12px 0; } .bpreview th, .bpreview td { border:1px solid #dbe3ef; padding:6px 10px; text-align:left; vertical-align:top; } .bpreview th { background:#E8F1FC; }
+  .bpreview details.faq { border:1px solid #dbe3ef; border-radius:10px; padding:8px 14px; margin:8px 0; } .bpreview details.faq summary { font-weight:800; cursor:pointer; }
   .bpreview blockquote { margin:12px 0; padding:8px 14px; border-left:4px solid #F5A21B; background:#fbf7ee; } .bpreview .video { background:#000; color:#fff; padding:30px; text-align:center; border-radius:10px; }
   /* ---------- confort de l'interface (audit admin du 26/11/2026) ---------- */
   :root { --gris:#4b5a73; }
@@ -655,6 +658,8 @@
           <button type="button" data-md="img" title="Insérer une image" class="hl">🖼️ Image</button>
           <button type="button" data-md="yt" title="Vidéo YouTube">▶ Vidéo</button>
           <button type="button" data-md="hr" title="Séparateur">―</button>
+          <button type="button" data-md="table" title="Tableau (1re ligne = titres des colonnes)">▦ Tableau</button>
+          <button type="button" data-md="faq" title="Questions fréquentes (s'ouvrent au clic sur le site)">❓ FAQ</button>
           <button type="button" id="bPrevBtn" class="hl2">👁 Aperçu</button>
           <input id="bInlineFile" type="file" accept="image/*" multiple hidden>
           <span id="bEdMsg" class="small"></span>
@@ -2973,6 +2978,8 @@ $("bTools").addEventListener("click", async (e) => {
   else if (k === "ol") edLines((n) => (n + 1) + ". ", "première étape");
   else if (k === "q") edLines("> ", "Un conseil ou une remarque importante");
   else if (k === "hr") edBlock("---");
+  else if (k === "table") edBlock("| Titre colonne 1 | Titre colonne 2 |\n|---|---|\n| case | case |\n| case | case |");
+  else if (k === "faq") edBlock(/^## Questions fréquentes\s*$/m.test($("bContent").value) ? "### Votre question ?\nLa réponse, en quelques phrases." : "## Questions fréquentes\n\n### Votre question ?\nLa réponse, en quelques phrases.");
   else if (k === "img") $("bInlineFile").click();
   else if (k === "link") {
     const u = await uiPrompt("Adresse du lien (ex. https://www.licenceoff.com/produit/...) :", "https://"); if (!u || u === "https://") return;
@@ -2991,28 +2998,41 @@ function renderPreview() {
   const box = $("bPreview"); box.replaceChildren();
   const mk = (t, txt) => { const e = document.createElement(t); if (txt != null) e.textContent = txt; return e; };
   const inline = (txt) => {
-    const f = document.createDocumentFragment(); const re = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\(([^\s)]+)\)/g; let last = 0, m;
-    while ((m = re.exec(txt))) { if (m.index > last) f.append(txt.slice(last, m.index)); if (m[1]) f.append(mk("strong", m[1])); else if (m[2]) f.append(mk("em", m[2])); else { const a = mk("a", m[3]); a.href = m[4]; a.target = "_blank"; f.append(a); } last = re.lastIndex; }
+    const f = document.createDocumentFragment(); const re = /\*\*(.+?)\*\*|\*(.+?)\*|`([^`]+)`|\[([^\]]+)\]\(([^\s)]+)\)/g; let last = 0, m;
+    while ((m = re.exec(txt))) { if (m.index > last) f.append(txt.slice(last, m.index)); if (m[1]) f.append(mk("strong", m[1])); else if (m[2]) f.append(mk("em", m[2])); else if (m[3]) f.append(mk("code", m[3])); else { const a = mk("a", m[4]); a.href = m[5]; a.target = "_blank"; f.append(a); } last = re.lastIndex; }
     if (last < txt.length) f.append(txt.slice(last)); return f;
   };
   if ($("bTitle").value) box.append(mk("h1", $("bTitle").value));
   if ($("bImg").value) { const i = mk("img"); i.src = $("bImg").value; box.append(i); }
-  let list = null, tag = "";
+  let list = null, tag = "", rows = null, faq = false, qa = null;
+  const cells = (l) => l.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const isSep = (l) => /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(l);
+  const flushTable = () => { if (!rows) return; const t = mk("table"); let body = rows;
+    if (rows.length > 1 && isSep(rows[1])) { const tr = mk("tr"); for (const c of cells(rows[0])) { const th = mk("th"); th.append(inline(c)); tr.append(th); } t.append(tr); body = rows.slice(2); }
+    for (const r of body.filter((l) => !isSep(l))) { const tr = mk("tr"); for (const c of cells(r)) { const td = mk("td"); td.append(inline(c)); tr.append(td); } t.append(tr); }
+    (qa || box).append(t); rows = null; };
+  // sous « Questions fréquentes », chaque ### devient une question ; son texte va dedans (comme sur le site)
   for (const raw of $("bContent").value.split(/\r?\n/)) {
-    const line = raw.trim(); const ul = /^[-*] /.test(line), ol = /^\d+[.)] /.test(line);
-    if (ul || ol) { const t = ul ? "ul" : "ol"; if (!list || tag !== t) { list = mk(t); tag = t; box.append(list); } const li = mk("li"); li.append(inline(line.replace(/^([-*]|\d+[.)]) /, ""))); list.append(li); continue; }
+    const line = raw.trim();
+    if (line.startsWith("|")) { (rows || (rows = [])).push(line); list = null; continue; }
+    flushTable();
+    if (line.startsWith("## ")) { faq = /questions?\s+fr[ée]quentes|^\s*faq\b/i.test(line.slice(3)); qa = null; }
+    else if (faq && line.startsWith("### ")) { const d = mk("details"); d.className = "faq"; const sm = mk("summary"); sm.append(inline(line.slice(4))); d.append(sm); box.append(d); qa = d; list = null; continue; }
+    const ul = /^[-*] /.test(line), ol = /^\d+[.)] /.test(line);
+    if (ul || ol) { const t = ul ? "ul" : "ol"; if (!list || tag !== t) { list = mk(t); tag = t; (qa || box).append(list); } const li = mk("li"); li.append(inline(line.replace(/^([-*]|\d+[.)]) /, ""))); list.append(li); continue; }
     list = null; if (!line) continue;
     const img = line.match(/^!\[([^\]]*)\]\(([^\s)"]+)(?:\s+"([^"]*)")?\)$/);
-    if (img) { const fg = mk("figure"), i = mk("img"); i.src = img[2]; i.alt = img[1]; fg.append(i); const cap = img[3] != null ? img[3] : /#\d+x\d+$/.test(img[2]) ? "" : img[1]; /* anciens articles : la description servait de légende */ if (cap) fg.append(mk("figcaption", cap)); if (!img[1]) fg.append(Object.assign(mk("div", "⚠️ Image sans description (texte alternatif) : ajoutez-la entre les crochets [ ]"), { className: "small" })); box.append(fg); continue; }
-    if (/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(line)) { box.append(Object.assign(mk("div", "▶ Vidéo YouTube (affichée sur le site)"), { className: "video" })); continue; }
+    if (img) { const fg = mk("figure"), i = mk("img"); i.src = img[2]; i.alt = img[1]; fg.append(i); const cap = img[3] != null ? img[3] : /#\d+x\d+$/.test(img[2]) ? "" : img[1]; /* anciens articles : la description servait de légende */ if (cap) fg.append(mk("figcaption", cap)); if (!img[1]) fg.append(Object.assign(mk("div", "⚠️ Image sans description (texte alternatif) : ajoutez-la entre les crochets [ ]"), { className: "small" })); (qa || box).append(fg); continue; }
+    if (/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(line)) { (qa || box).append(Object.assign(mk("div", "▶ Vidéo YouTube (affichée sur le site)"), { className: "video" })); continue; }
     let e;
     if (line === "---") e = mk("hr");
     else if (line.startsWith("> ")) { e = mk("blockquote"); e.append(inline(line.slice(2))); }
     else if (line.startsWith("### ")) { e = mk("h3"); e.append(inline(line.slice(4))); }
     else if (line.startsWith("## ")) { e = mk("h2"); e.append(inline(line.slice(3))); }
     else { e = mk("p"); e.append(inline(line)); }
-    box.append(e);
+    (qa || box).append(e);
   }
+  flushTable();
 }
 $("bPrevBtn").addEventListener("click", () => {
   const on = $("bPreview").classList.toggle("hidden") === false;

@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Article — licenceoff.com</title>
-<link rel="stylesheet" href="/shop.css?v=37">
+<link rel="stylesheet" href="/shop.css?v=38">
 <link rel="icon" type="image/png" sizes="192x192" href="/img/profil-192.png"><link rel="icon" type="image/png" sizes="48x48" href="/img/profil-48.png"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <meta property="og:image" content="https://www.licenceoff.com/img/partage.jpg">
 </head>
 <body>
 <main>
-  <article class="post" id="view"><div class="skeleton"></div></article>
+  <article class="post post-v2" id="view"><div class="skeleton"></div></article>
 </main>
-<script src="/shop.js?v=37"></script>
+<script src="/shop.js?v=38"></script>
 <script>
 LO.page("blog");
 const { el, $ } = LO;
@@ -27,22 +27,40 @@ LO.boutique({ action: "post", slug }).then((d) => {
     mainEntityOfPage: { "@type": "WebPage", "@id": LO.SITE + LO.url.post(p.slug) },
     author: { "@type": "Organization", name: "licenceoff.com", url: LO.SITE },
     publisher: { "@type": "Organization", name: "licenceoff.com", url: LO.SITE, logo: { "@type": "ImageObject", url: LO.SITE + "/img/logo.png" } } });
-  const content = el("div", { class: "content" }); content.append(LO.richText(p.content));
+  const content = el("div", { class: "content" }); content.append(LO.richText(p.content, { faq: true }));
+  const faqs = [...content.querySelectorAll("details.faq")];
+  if (faqs.length) LO.jsonLd({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.querySelector("summary").textContent.trim(),
+    acceptedAnswer: { "@type": "Answer", text: f.querySelector(".faq-a").textContent.trim() } })) });
+  // sommaire : les titres de partie (##), à partir de 3
+  const parts = [...content.querySelectorAll("h2[id]")];
+  const toc = parts.length >= 3 ? el("details", { class: "toc" }, el("summary", { text: "Dans cet article" }),
+    el("ol", {}, ...parts.map((h) => el("li", {}, el("a", { href: "#" + h.id, text: h.textContent }))))) : null;
+  if (toc && matchMedia("(min-width: 760px)").matches) toc.open = true;
+  const rubLink = r ? "/blog/rubrique/" + encodeURIComponent(r.slug) : null;
+  const date = new Date(p.published_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
   $("#view").replaceChildren(...[
-    LO.crumbs([["Accueil", LO.url.home], ["Blog", LO.url.blog], ...(r ? [[r.name, "/blog/rubrique/" + encodeURIComponent(r.slug)]] : []), [p.title]]),
-    el("h1", { text: p.title }),
-    el("div", { class: "note" }, new Date(p.published_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) + " · " + p.minutes + " min de lecture",
-      r ? " · " : null, r ? el("a", { href: "/blog/rubrique/" + encodeURIComponent(r.slug), text: r.name }) : null),
+    LO.crumbs([["Accueil", LO.url.home], ["Blog", LO.url.blog], ...(r ? [[r.name, rubLink]] : []), [p.title]]),
+    el("header", { class: "post-head" },
+      r ? el("a", { class: "post-rub", href: rubLink, text: r.name }) : null,
+      el("h1", { text: p.title }),
+      p.excerpt ? el("p", { class: "lead", text: p.excerpt }) : null,
+      el("div", { class: "post-meta" }, el("span", { text: "Par l'équipe licenceoff" }), el("span", { text: date }), el("span", { text: p.minutes + " min de lecture" }))),
     LO.ytId(p.cover_video) ? el("div", { class: "cv" }, LO.ytEmbed(p.cover_video)) : p.cover_url ? el("div", { class: "cv" }, el("img", { src: p.cover_url, alt: p.title, fetchpriority: "high", decoding: "async" })) : null,
+    toc,
     content,
     LO.shareBar(LO.SITE + LO.url.post(p.slug), p.title),
-    el("div", { class: "panel", style: "margin-top:28px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap" },
-      el("strong", { text: r && r.category_slug === "cameras-surveillance" ? "Besoin d'une caméra de surveillance ?" : "Besoin d'une licence ?" }),
+    el("aside", { class: "post-cta" },
+      el("div", {}, el("strong", { text: r && r.category_slug === "cameras-surveillance" ? "Besoin d'une caméra de surveillance ?" : "Besoin d'une licence ?" }),
+        el("p", { text: "Nous livrons par email avec le guide d'activation, et nous restons joignables sur WhatsApp si vous bloquez." })),
       el("a", { class: "btn orange", href: r && r.category_slug ? "/categorie/" + encodeURIComponent(r.category_slug) : LO.url.shop, "data-shop": "1", text: r && r.category_slug ? "Voir les produits" : "Voir la boutique" })),
     (d.related || []).length ? el("section", { class: "related" }, el("h2", { text: "À lire aussi" + (r ? " : " + r.name : "") }),
       el("div", { class: "posts" }, ...d.related.map((x) => el("a", { class: "post-card", href: LO.url.post(x.slug) },
         el("div", { class: "cv" }, (x.cover_url || LO.ytThumb(x.cover_video)) ? el("img", { src: x.cover_url || LO.ytThumb(x.cover_video), alt: "", loading: "lazy" }) : null),
         el("div", { class: "body" }, el("h3", { text: x.title })))))) : null].filter(Boolean));
+  // barre orange en haut de l'écran : où en est la lecture
+  const bar = document.body.appendChild(el("div", { class: "read-progress", "aria-hidden": "true" }, el("span")));
+  const prog = () => { const b = content.getBoundingClientRect(); const k = Math.max(0, Math.min(1, (innerHeight - b.top) / (b.height || 1))); bar.firstChild.style.transform = "scaleX(" + k + ")"; };
+  addEventListener("scroll", prog, { passive: true }); addEventListener("resize", prog); prog();
   readTracking(p, r);
 }).catch(() => $("#view").replaceChildren(el("p", { text: "Erreur de chargement." })));
 
