@@ -890,7 +890,7 @@
           <select id="mMode"><option value="link">1. Le lien de téléchargement d'abord (la clé ensuite, avec un bouton)</option><option value="key">La clé directement (sans lien de téléchargement)</option></select></div>
         <div style="margin:6px 0"><label>💳 Le client a-t-il déjà payé ?</label>
           <select id="mPaid"><option value="no" selected>🔒 Non, pas encore : clé verrouillée (le client ne voit aucune clé tant que je n'ai pas validé le paiement)</option><option value="yes">✅ Oui, j'ai reçu le paiement : envoyer maintenant</option></select>
-          <div class="small">Verrouillée : le client reçoit un email « votre clé vous attend », sans la clé. Vous la débloquez dans Commandes avec « 🔓 Débloquer la clé » quand il a payé.</div>
+          <div class="small">Verrouillée : le client reçoit un email « votre clé vous attend », sans la clé. Vous la débloquez dans Commandes avec « 🔓 Débloquer la clé » quand il a payé. Lien du logiciel verrouillé aussi : « 🔓 Déverrouiller le lien du logiciel » dans Commandes, quand vous voulez.</div>
           <label class="check" id="mLinkBox"><input type="checkbox" id="mLink" checked> Envoyer aussi le lien du logiciel (le client peut installer en attendant ; décochez pour verrouiller aussi le lien)</label></div>
         <label class="check"><input type="checkbox" id="mMail" checked> Envoyer l'email au client</label>
         <div class="small" id="mTplInfo" style="margin:4px 0"></div>
@@ -1988,6 +1988,15 @@ async function loadOrders() {
       cItems.append(box);
     }
     const acts = el("div", null, "acts");
+    if (o.status === "pending" && o.key_locked) {
+      // lien du logiciel encore verrouillé : on peut le libérer seul, avant le paiement
+      const lockedSoft = items.some((i) => ["key_file", "file"].includes(i.delivery_type) && !(i.downloads || []).length
+        && (products.find((x) => x.id === i.product_id) || {}).installer_path);
+      if (lockedSoft) acts.append(btn("🔓 Déverrouiller le lien du logiciel", "org", async () => {
+        if (!await uiConfirm("Envoyer le lien du logiciel à " + (o.customer_name || o.email) + " ?\nLa clé reste verrouillée jusqu'à ce que vous validiez le paiement.")) return;
+        await run({ action: "order_unlock_link", id: o.id }, "Lien du logiciel envoyé ✔ (clé toujours verrouillée)", reload)();
+      }));
+    }
     if (o.status === "pending") {
       acts.append(btn(o.key_locked ? "🔓 Débloquer la clé (paiement reçu)" : "✔ Payé : livrer la commande", "green", async () => {
         if (!await uiConfirm("Avez-vous bien reçu " + fcfa(o.amount_fcfa) + " de " + o.customer_name + " ?" + (o.key_locked ? "\nLa clé sera envoyée par email au client et affichée sur sa page." : ""))) return;

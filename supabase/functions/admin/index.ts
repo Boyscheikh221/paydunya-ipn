@@ -590,6 +590,8 @@ async function lockedDownloads(orderId: string): Promise<number> {
     for (const x of ps ?? []) {
       if (!x.installer_path || x.manual_link || !["key_file", "file"].includes(x.delivery_type)) continue;
       if (x.id === it.product_id && !["key_file", "file"].includes(it.delivery_type)) continue;
+      const { count: had } = await db.from("downloads").select("token", { count: "exact", head: true }).eq("order_item_id", it.id).eq("product_id", x.id);
+      if ((had ?? 0) > 0) continue; // lien déjà créé pour ce logiciel
       rows.push({ token: newToken(), email: o.email, note: o.ref, status: "active", max_downloads: 1, expires_at: exp, activated_at: now, order_id: o.id, order_item_id: it.id, product_id: x.id });
     }
   }
@@ -1256,6 +1258,17 @@ Deno.serve(async (req) => {
         const r = await resendSend(to, mail);
         if (!r.ok) return json({ error: r.reason }, 400);
         return json({ ok: true });
+      }
+
+      case "order_unlock_link": { // clé verrouillée : déverrouiller seulement le lien du logiciel (la clé reste verrouillée jusqu'au paiement)
+        const { data: o } = await db.from("orders").select("id, status, key_locked").eq("id", str(body.id, 40)).maybeSingle();
+        if (!o) return json({ error: "commande_introuvable" }, 404);
+        if (o.status !== "pending" || !o.key_locked) return json({ error: "pas_verrouillee" }, 400);
+        const n = await lockedDownloads(o.id);
+        if (!n) return json({ error: "aucun_logiciel" }, 400);
+        const email = body.send_email === false ? null : await sendLockedEmail(o.id);
+        await logEvent("info", "admin", "Lien du logiciel déverrouillé (clé toujours verrouillée)", null, (await orderRefOf(o.id)) ?? undefined);
+        return json({ ok: true, links: n, email });
       }
 
       case "order_validate": { // "J'ai reçu le paiement" → livraison automatique
