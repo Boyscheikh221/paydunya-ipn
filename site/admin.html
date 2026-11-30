@@ -162,6 +162,16 @@
   .keynote a { display:inline-flex; align-items:center; min-height:32px; padding:2px 10px; margin:2px 0; border-radius:999px; background:#f5f3ff; border:1px solid #c4b5fd; color:#4c1d95; font-weight:700; text-decoration:none; }
   .keynote a:hover { background:#ede9fe; } .keynote a:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
   @media (max-width:640px) { .keynote a { min-height:44px; } }
+  /* clients marqués */
+  .flag { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; margin:2px 0; }
+  .flag.watch { background:#fef3c7; color:#92400e; border:1px solid #f59e0b; }
+  .flag.blocked { background:#fee2e2; color:#991b1b; border:1px solid #ef4444; }
+  .flopt input[type=radio] { width:22px !important; height:22px; min-height:0 !important; flex:none; margin:2px 0 0; accent-color:var(--bleu); }
+  .flopt { cursor:pointer; padding:8px 10px; border:1px solid var(--ligne); border-radius:10px; }
+  .flopt:has(input:checked) { border-color:var(--bleu); background:#eff6ff; }
+  .flagwarn { margin-top:6px; padding:8px 10px; border-radius:8px; font-size:13px; font-weight:700; }
+  .flagwarn.watch { background:#fef3c7; color:#92400e; } .flagwarn.blocked { background:#fee2e2; color:#991b1b; }
+  .mailinfo { margin-top:6px; padding:8px 10px; border-radius:8px; background:#eff6ff; color:var(--nuit); font-size:13px; line-height:1.45; }
   .kp-steps { margin:0 0 12px; padding-left:20px; line-height:1.55; } .kp-steps li { margin-bottom:6px; }
   .kp-box label { display:block; font-weight:700; font-size:14px; margin:10px 0 4px; }
   .kp-box textarea, .kp-box input { width:100%; box-sizing:border-box; min-height:44px; }
@@ -407,7 +417,7 @@
         <div id="nLines"></div>
         <button id="nAddLine" class="grey" style="margin-top:6px">+ Ajouter un produit</button>
         <div class="grid" style="margin-top:8px">
-          <div><label>Nom du client</label><input id="nName"></div>
+          <div><label for="nName">Nom du client <span class="small">(facultatif)</span></label><input id="nName" placeholder="vide = le client le donnera lui-même" aria-describedby="nNameHelp"><div id="nNameHelp" class="small">Laissez vide si vous ne le connaissez pas : le client tape son prénom et son nom au moment d'ouvrir sa première clé.</div></div>
           <div><label>Email</label><input id="nEmail" type="email"></div>
           <div><label>WhatsApp</label><input id="nPhone"></div>
           <div><label>Total des produits</label><div id="nTotal" class="big-total">—</div><div class="small">Le prix de chaque produit est déjà rempli avec le prix du site : changez-le si vous avez vendu à un autre prix.</div></div>
@@ -415,8 +425,9 @@
           <div><label>Paiement</label><select id="nMethod"><option value="wave">Wave</option><option value="orange_money">Orange Money</option><option value="free_money">Free Money</option><option value="especes">Espèces</option><option value="autre">Autre</option></select></div>
           <div><label>N° de transaction</label><input id="nRef" placeholder="vide = numéro automatique"></div>
           <div><label>Le client vous a contacté par</label><select id="nChannel"><option value="wa_manuel">WhatsApp</option><option value="fb_manuel">Facebook / Messenger</option><option value="tel_manuel">Téléphone / en personne</option><option value="autre_manuel">Autre</option></select></div>
-          <div><label>Déjà payé ?</label><select id="nDeliver"><option value="no" selected>Non : en attente (aucune clé visible)</option><option value="yes">Oui : livrer maintenant</option></select></div>
+          <div><label for="nDeliver">Déjà payé ?</label><select id="nDeliver" aria-describedby="nMailInfo"><option value="no" selected>Non : en attente (aucune clé visible)</option><option value="yes">Oui : livrer maintenant</option></select></div>
         </div>
+        <div id="nMailInfo" class="mailinfo" aria-live="polite"></div>
         <div class="bar" style="margin-top:12px"><button id="nSave" class="green">Enregistrer</button><button id="nCancel" class="grey">Fermer</button></div>
       </div>
       <div class="box"><div class="tablewrap"><table>
@@ -507,7 +518,7 @@
         </div>
         <div id="pManWrap" class="box" style="background:#fff7e6;margin:10px 0 0;padding:12px">
           <div class="small" style="font-weight:700;margin-bottom:6px">⭐ Produit d'exception (envoi à la main après le paiement)</div>
-          <label class="check" style="margin:0"><input type="checkbox" id="pManKey"> 🔑 Clé envoyée à la main : rien ne part automatiquement, je clique « Envoyer la clé » dans la commande</label>
+          <label class="check" style="margin:0"><input type="checkbox" id="pManKey"> <span id="pManKeyTxt">🔑 Clé envoyée à la main : rien ne part automatiquement, je clique « Envoyer la clé » dans la commande</span></label>
           <label class="check" id="pManLinkLbl" style="margin:6px 0 0"><input type="checkbox" id="pManLink"> 📎 Lien du logiciel envoyé à la main : je colle le lien dans la commande (pas de fichier à mettre ici)</label>
         </div>
         <div id="pSrcLinks" class="box" style="background:#f5f3ff;margin:10px 0 0;padding:12px">
@@ -923,7 +934,7 @@
     <section id="tab-clients" class="hidden">
       <h1>Clients</h1>
       <div class="box" id="clStats" style="display:flex;gap:18px;flex-wrap:wrap"></div>
-      <div class="bar"><input id="clSearch" class="grow" placeholder="Rechercher : nom, email, téléphone, code parrain"><select id="clOrigin" aria-label="Origine des clients"><option value="">Tous les clients</option><option value="site">Clients du site</option><option value="legacy">🕰 Avant le site (tous)</option><option value="B">🕰 Avant le site · B lien + clé</option><option value="A">🕰 Avant le site · A lien seul</option><option value="C">🕰 Avant le site · C clé seule</option></select><label class="check" style="margin:0"><input type="checkbox" id="clOptin"> Seulement les inscrits aux offres</label><button id="clCsv" class="grey">Exporter (CSV)</button></div>
+      <div class="bar"><input id="clSearch" class="grow" placeholder="Rechercher : nom, email, téléphone, code parrain"><select id="clOrigin" aria-label="Origine des clients"><option value="">Tous les clients</option><option value="site">Clients du site</option><option value="legacy">🕰 Avant le site (tous)</option><option value="B">🕰 Avant le site · B lien + clé</option><option value="A">🕰 Avant le site · A lien seul</option><option value="C">🕰 Avant le site · C clé seule</option><option value="flag">🚩 Clients marqués</option></select><label class="check" style="margin:0"><input type="checkbox" id="clOptin"> Seulement les inscrits aux offres</label><button id="clCsv" class="grey">Exporter (CSV)</button></div>
       <div class="box"><div class="tablewrap"><table><thead><tr><th>Client</th><th>Commandes</th><th>Dépensé</th><th>🎁 Points</th><th>Première / dernière</th><th>Parrain</th><th>IP</th><th>Messages</th></tr></thead><tbody id="clRows"></tbody></table></div></div>
     </section>
 
@@ -1674,6 +1685,52 @@ function clientMessage(o) {
     "", "Le lien de téléchargement ne fonctionne qu'une seule fois.", "", "licenceoff.com — merci de votre confiance");
   return lines.join("\n");
 }
+// client marqué : avertissement juste sous le champ email (vente manuelle, envoi manuel)
+const FLAG = { watch: "⚠️ À surveiller", blocked: "🚫 Bloqué" };
+function flagWarn(emailId, f) {
+  const id = emailId + "Flag"; let w = $(id);
+  if (!f) { if (w) w.remove(); return; }
+  if (!w) { w = el("div"); w.id = id; w.setAttribute("role", "alert"); $(emailId).after(w); }
+  w.className = "flagwarn " + f.level; w.textContent = FLAG[f.level] + " : ce client n'a pas respecté son engagement" + (f.reason ? " (" + f.reason + ")" : "") + ". Faites-vous payer avant de livrer.";
+}
+function flagChip(f) { if (!f) return null; const c = el("span", FLAG[f.level], "flag " + f.level); if (f.reason) c.title = f.reason; return c; }
+// marquer / démarquer un client : petite fenêtre avec 3 choix clairs + motif
+function flagDialog(email, cur) {
+  return new Promise((done) => {
+    const prev = document.activeElement, wrap = el("div", null, "dlg-wrap"), box = el("div", null, "dlg kp-box");
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "flT");
+    const h = el("h3", "🚩 Marquer ce client"); h.id = "flT"; h.style.margin = "0 0 4px";
+    const fs = el("fieldset"); fs.style.border = "0"; fs.style.padding = "0"; fs.style.margin = "10px 0 0";
+    const lg = el("legend", "Que voulez-vous faire ?"); lg.style.fontWeight = "700"; fs.append(lg);
+    const opts = [["watch", "⚠️ À surveiller", "Un avertissement s'affiche quand il recommande (vente manuelle, envoi manuel, commandes)."],
+      ["blocked", "🚫 Bloquer", "En plus : exclu des emails d'offres (export « inscrits aux offres ») et des demandes d'avis."],
+      ["", "Retirer la marque", "Le client redevient normal."]];
+    const radios = opts.filter(([v]) => v || cur).map(([v, t, d]) => {
+      const lab = el("label", null, "check flopt"); lab.style.alignItems = "flex-start"; lab.style.margin = "8px 0"; lab.style.minHeight = "44px";
+      const r = Object.assign(el("input"), { type: "radio", name: "flLevel", value: v }); r.checked = (cur ? cur.level : "blocked") === v;
+      const txt = el("span"); txt.append(el("b", t), el("br"), el("span", d, "small")); lab.append(r, txt); fs.append(lab); return r;
+    });
+    const rl = el("label", "Motif (privé : visible seulement dans l'admin)"); rl.htmlFor = "flReason";
+    const reason = Object.assign(el("input"), { id: "flReason", maxLength: 300, value: cur?.reason || "", placeholder: "ex. a reçu la clé et n'a jamais payé" });
+    const bar = el("div", null, "dlg-bar"), no = el("button", "Annuler", "grey"), ok = el("button", "Enregistrer", "green");
+    bar.append(no, ok); box.append(h, el("div", email, "small"), fs, rl, reason, bar); wrap.append(box); document.body.append(wrap);
+    const sync = () => { const v = radios.find((r) => r.checked)?.value; reason.disabled = !v; ok.className = v === "blocked" ? "red" : "green"; ok.textContent = v === "blocked" ? "🚫 Bloquer ce client" : v === "watch" ? "⚠️ Marquer à surveiller" : "Retirer la marque"; };
+    radios.forEach((r) => r.addEventListener("change", sync)); sync();
+    const close = (v) => { wrap.remove(); removeEventListener("keydown", kd, true); try { prev && prev.focus && prev.focus(); } catch (_) {} done(v); };
+    ok.addEventListener("click", () => close({ level: radios.find((r) => r.checked)?.value || "", reason: reason.value.trim() }));
+    no.addEventListener("click", () => close(null));
+    wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(null); });
+    const kd = (e) => { if (e.key === "Escape") { e.preventDefault(); close(null); } };
+    addEventListener("keydown", kd, true);
+    setTimeout(() => (radios.find((r) => r.checked) || radios[0]).focus(), 0);
+  });
+}
+async function flagManage(email, cur, after) {
+  const v = await flagDialog(email, cur); if (!v) return;
+  await api({ action: "client_flag_set", email, level: v.level, reason: v.reason });
+  toast(!v.level ? "Marque retirée ✔" : v.level === "watch" ? "Client marqué « à surveiller » ✔" : "Client bloqué ✔ : exclu des offres et des demandes d'avis");
+  if (after) after();
+}
 // email d'un client déjà connu → nom et téléphone remplis tout seuls (sans écraser ce qui est déjà tapé)
 function autoFillClient(emailId, nameId, phoneId) {
   const go = async () => {
@@ -1681,6 +1738,7 @@ function autoFillClient(emailId, nameId, phoneId) {
     if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return;
     try {
       const c = await api({ action: "client_lookup", email });
+      flagWarn(emailId, c.flag);
       if (!c.found) return;
       let n = 0;
       if (c.name && !$(nameId).value.trim()) { $(nameId).value = c.name; n++; }
@@ -1827,7 +1885,7 @@ async function cancelOrder(o, items, reload) {
 
 async function loadOrders() {
   if (!products.length) await loadRefs();
-  const { rows, counts } = await api({ action: "orders_list", status: $("oStatus").value, q: $("oSearch").value });
+  const { rows, counts, flags = {} } = await api({ action: "orders_list", status: $("oStatus").value, q: $("oSearch").value });
   if (counts) for (const op of $("oStatus").options) {
     op.dataset.l ??= op.textContent;
     const n = op.value ? counts[op.value] || 0 : Object.values(counts).reduce((a, b) => a + b, 0);
@@ -1947,17 +2005,18 @@ async function loadOrders() {
       const address = await uiPrompt("Adresse (facultatif) :", o.billing_address || ""); if (address === null) return;
       await run({ action: "order_update_client", id: o.id, name, company, address }, "Client mis à jour ✔", reload)();
     }));
+    acts.append(btn(flags[String(o.email).toLowerCase()] ? "🚩 Modifier la marque du client" : "🚩 Marquer ce client", "grey", () => flagManage(String(o.email).toLowerCase(), flags[String(o.email).toLowerCase()], reload)));
     if (o.status !== "cancelled") acts.append(btn("✖ Annuler la commande", "red", () => cancelOrder(o, items, reload)));
     splitActs(acts);
     tb.append(tr(
       td(el("strong", o.ref), el("br"), el("span", dt(o.created_at), "small"), el("br"), el("span", o.source === "admin" ? "vente manuelle" : "site", "small"), el("br"), el("span", "Origine : " + chLabel(o.channel) + (o.campaign ? " · " + o.campaign : ""), "small"), o.invoice_no ? el("br") : null, o.invoice_no ? el("span", "Facture " + o.invoice_no, "small") : null),
-      td(el("strong", o.customer_name), el("br"), el("span", o.email, "small"), el("br"), el("span", o.phone || "", "small"),
+      td(el("strong", o.customer_name), flags[String(o.email).toLowerCase()] ? el("br") : null, flagChip(flags[String(o.email).toLowerCase()]), el("br"), el("span", o.email, "small"), el("br"), el("span", o.phone || "", "small"),
         o.referral_code ? el("div", "🤝 " + o.referral_code + " · remise " + fcfa(o.discount_fcfa) + " · gain parrain " + fcfa(o.commission_fcfa), "small") : null,
         o.ip ? el("div", "IP " + o.ip, "small mono") : null,
         o.shipping_method ? shipInfo(o) : null),
       cItems,
       td(el("strong", fcfa(o.amount_fcfa)), el("br"), el("span", METHOD[o.payment_method] || o.payment_method || "—", "small"), el("br"), el("span", o.payment_ref || "", "small mono")),
-      td(tag(o.status), o.key_locked && o.status === "pending" ? el("div", "🔒 Clé verrouillée", "small") : null, o.emailed_at ? el("div", "✉ email envoyé " + dt(o.emailed_at), "small") : null, o.review_asked_at ? el("div", "⭐ avis demandé " + dt(o.review_asked_at), "small") : null, o.points_used ? el("div", "🎁 " + o.points_used + " points utilisés (− " + fcfa(o.points_discount_fcfa) + ")", "small") : null, o.note ? el("div", o.note, "small") : null),
+      td(tag(o.status), o.key_locked && o.status === "pending" ? el("div", "🔒 Clé verrouillée", "small") : null, o.emailed_at ? el("div", "✉ email envoyé " + dt(o.emailed_at), "small") : o.status === "pending" ? el("div", "✉ aucun email envoyé (en attente du paiement)", "small") : null, o.review_asked_at ? el("div", "⭐ avis demandé " + dt(o.review_asked_at), "small") : null, o.points_used ? el("div", "🎁 " + o.points_used + " points utilisés (− " + fcfa(o.points_discount_fcfa) + ")", "small") : null, o.note ? el("div", o.note, "small") : null),
       td(acts)));
   }
 }
@@ -1984,7 +2043,16 @@ function addSaleLine() {
   row.append(s, el("span", "Qté", "small"), q, el("span", "Prix unitaire", "small"), u, reset, btn("✕", "grey", () => { row.remove(); nTotal(); }));
   $("nLines").append(row); nTotal();
 }
-$("oNewBtn").addEventListener("click", () => { $("oNew").classList.toggle("hidden"); if (!$("nLines").childNodes.length) addSaleLine(); });
+// ce qui part (ou non) par email, selon « Déjà payé ? »
+function nMailInfo() {
+  const packOrManual = saleLines().some((l) => { const p = products.find((x) => x.id === l.product_id); return p && (p.manual_key || isPack(p)); });
+  $("nMailInfo").textContent = $("nDeliver").value === "yes"
+    ? "✉ Email envoyé au client dès l'enregistrement : son lien de téléchargement et/ou sa clé." + (packOrManual ? " Pour un pack ou une clé envoyée à la main, vous libérez ensuite chaque clé dans la commande (un email par clé)." : "")
+    : "✉ Aucun email pour l'instant. Il partira quand vous cliquerez « ✔ Payé : livrer la commande » dans la liste des commandes.";
+}
+$("nDeliver").addEventListener("change", nMailInfo);
+$("nLines").addEventListener("change", nMailInfo);
+$("oNewBtn").addEventListener("click", () => { $("oNew").classList.toggle("hidden"); if (!$("nLines").childNodes.length) addSaleLine(); nMailInfo(); });
 $("nAddLine").addEventListener("click", addSaleLine);
 $("nCancel").addEventListener("click", () => $("oNew").classList.add("hidden"));
 $("nSave").addEventListener("click", async () => {
@@ -1993,8 +2061,13 @@ $("nSave").addEventListener("click", async () => {
     const items = saleLines();
     const d = await api({ action: "order_create", items, name: $("nName").value, email: $("nEmail").value, phone: $("nPhone").value,
       amount_fcfa: items.reduce((n, i) => n + i.qty * i.unit_price, 0), fees_fcfa: $("nFees").value, payment_method: $("nMethod").value, payment_ref: $("nRef").value, channel: $("nChannel").value, deliver: $("nDeliver").value === "yes" });
-    toast(d.result && d.result.reason !== "delivered" ? (ERR[d.result.reason] || d.result.reason) : d.result ? "Vente enregistrée et livrée ✔" : "Vente enregistrée ✔");
-    for (const id of ["nName", "nEmail", "nPhone", "nFees", "nRef"]) $(id).value = ""; $("nDeliver").value = "no";
+    const em = d.email || {};
+    const mail = !d.result ? "Aucun email envoyé : il partira quand vous cliquerez « ✔ Payé : livrer la commande »."
+      : em.sent ? (em.kind === "install" ? "✉ Email envoyé au client (lien de téléchargement)." : "✉ Email envoyé au client (clé et/ou lien).")
+      : em.kind === "pack_or_manual" ? "Aucun email de clé pour l'instant : libérez chaque clé dans la commande."
+      : "⚠️ Aucun email n'a pu partir : vérifiez l'adresse, puis « ✉ Envoyer l'email » dans la commande.";
+    toast((d.result && !["delivered", "awaiting_install"].includes(d.result.reason) ? (ERR[d.result.reason] || d.result.reason) + " · " : d.result ? "Vente enregistrée et livrée ✔ · " : "Vente enregistrée ✔ · ") + mail);
+    for (const id of ["nName", "nEmail", "nPhone", "nFees", "nRef"]) $(id).value = ""; $("nDeliver").value = "no"; flagWarn("nEmail", null);
     $("nLines").replaceChildren(); nTotal(); $("oNew").classList.add("hidden"); $("oStatus").value = "";
     await loadOrders();
   } catch (e) { toast(errMsg(e)); }
@@ -2146,6 +2219,10 @@ function syncType() {
   $("pPhysInfo").classList.toggle("hidden", !phys);
   $("pManWrap").classList.toggle("hidden", phys);
   $("pManLinkLbl").classList.toggle("hidden", !["key_file", "file", "pack"].includes(t));
+  // pack : la case « clé à la main » = libérer les clés du pack une à une dans la commande
+  $("pManKeyTxt").textContent = t === "pack" ? "🔑 Je libère les clés du pack une à une : dans la commande, un bouton « Libérer la clé » par produit (un email par clé)"
+    : "🔑 Clé envoyée à la main : rien ne part automatiquement, je clique « Envoyer la clé » dans la commande";
+  if (t === "pack" && !$("pId").value) $("pManKey").checked = true; // nouveau pack : une à une par défaut
 }
 $("pPhysical").addEventListener("change", syncType);
 // aperçu Google : titre ~60 caractères, description ~155
@@ -3431,7 +3508,7 @@ async function loadClients() {
   renderClients();
 }
 // filtre « origine » : clients du site / clients d'avant le site (SQL 65)
-function okOrigin(c) { const og = $("clOrigin").value; return !og || (og === "site" ? !(c.legacy && !c.orders.length && !c.account) : og === "legacy" ? !!c.legacy : c.legacy?.category === og); }
+function okOrigin(c) { const og = $("clOrigin").value; if (og === "flag") return !!c.flag; return !og || (og === "site" ? !(c.legacy && !c.orders.length && !c.account) : og === "legacy" ? !!c.legacy : c.legacy?.category === og); }
 function renderClients() {
   const q = $("clSearch").value.trim().toLowerCase();
   const list = clients.filter((c) => okOrigin(c) && (!$("clOptin").checked || c.marketing) && (!q || [c.name, c.email, c.phone, ...(c.codes || []), ...(c.legacy ? [c.legacy.product, c.legacy.notes, "avant le site"] : []), ...(c.account ? [...c.account.interests, ...c.account.favorites, ...c.account.searches] : [])].join(" ").toLowerCase().includes(q)));
@@ -3455,10 +3532,11 @@ function renderClients() {
         el("div", "Du " + (l.first || "—") + " au " + (l.last || "—") + " · payé : " + (l.paid || "?") + " (déduit) · email : " + (l.email_valid || "?"), "small"),
         l.notes ? el("div", "Note : " + l.notes, "small") : null);
     }
-    return tr(td(el("strong", c.name || "—"), c.account ? el("span", " 👤", "small") : null, c.legacy ? el("span", " 🕰 Avant le site", "small") : null, c.from_inbox ? el("span", " 📥 ajouté depuis Messages", "small") : null, c.marketing ? el("span", " ✅ offres", "small") : null, el("br"), el("span", c.email, "small"), el("br"), el("span", c.phone || "", "small")), td(det, acc, leg), td(el("strong", fcfa(c.spent)), el("br"), el("span", c.paid_orders + " payée(s)", "small")),
+    const fl = flagChip(c.flag);
+    return tr(td(el("strong", c.name || "—"), fl ? el("br") : null, fl, fl && c.flag.reason ? el("div", "Motif : " + c.flag.reason, "small") : null, c.account ? el("span", " 👤", "small") : null, c.legacy ? el("span", " 🕰 Avant le site", "small") : null, c.from_inbox ? el("span", " 📥 ajouté depuis Messages", "small") : null, c.marketing ? el("span", " ✅ offres", "small") : null, el("br"), el("span", c.email, "small"), el("br"), el("span", c.phone || "", "small")), td(det, acc, leg), td(el("strong", fcfa(c.spent)), el("br"), el("span", c.paid_orders + " payée(s)", "small")),
       td(el("strong", String(c.points || 0)), el("br"), btn("🎁 Gérer", "grey", () => loyaltyManage(c.email))),
       td(el("span", dt(c.first) + " / " + dt(c.last), "small")), td((c.codes || []).join(", ") || "—"), td(el("span", c.ip || "—", "small mono")),
-      td(btn(c.messages ? "✉️ " + c.messages + " message(s)" : "✉️ Écrire", "grey", () => openMessages(c.email))));
+      td(btn(c.messages ? "✉️ " + c.messages + " message(s)" : "✉️ Écrire", "grey", () => openMessages(c.email)), " ", btn(c.flag ? "🚩 Modifier la marque" : "🚩 Marquer", "grey", () => flagManage(c.email, c.flag, loadClients))));
   }));
   if (!list.length) $("clRows").append(tr(td("Aucun client.")));
 }
@@ -3484,9 +3562,9 @@ $("clOptin").addEventListener("change", renderClients);
 $("clOrigin").addEventListener("change", renderClients);
 $("clCsv").addEventListener("click", () => {
   const esc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-  const rows = [["Nom", "Email", "Téléphone", "Commandes", "Payées", "Dépensé (FCFA)", "Première", "Dernière", "Codes parrain", "IP", "Inscrit aux offres", "Produits achetés", "Produits vus", "Origine", "Catégorie avant le site", "Produit avant le site", "Payé (déduit)"].map(esc).join(";"),
+  const rows = [["Nom", "Email", "Téléphone", "Commandes", "Payées", "Dépensé (FCFA)", "Première", "Dernière", "Codes parrain", "IP", "Inscrit aux offres", "Produits achetés", "Produits vus", "Origine", "Catégorie avant le site", "Produit avant le site", "Payé (déduit)", "Marque"].map(esc).join(";"),
     ...clients.filter((c) => okOrigin(c) && (!$("clOptin").checked || c.marketing)).map((c) => [c.name, c.email, c.phone, c.orders.length, c.paid_orders, c.spent, c.first, c.last, (c.codes || []).join(" "), c.ip,
-      c.marketing ? "oui" : "non", c.orders.map((o) => o.items).join(" | "), c.account ? c.account.viewed.join(" | ") : "", c.legacy ? "Avant le site" : "Site", c.legacy ? c.legacy.category + " " + (c.legacy.label || "") : "", c.legacy?.product ?? "", c.legacy?.paid ?? ""].map(esc).join(";"))];
+      c.marketing ? "oui" : "non", c.orders.map((o) => o.items).join(" | "), c.account ? c.account.viewed.join(" | ") : "", c.legacy ? "Avant le site" : "Site", c.legacy ? c.legacy.category + " " + (c.legacy.label || "") : "", c.legacy?.product ?? "", c.legacy?.paid ?? "", c.flag ? (c.flag.level === "blocked" ? "Bloqué" : "À surveiller") : ""].map(esc).join(";"))];
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.join("\n")], { type: "text/csv" })); a.download = "clients-licenceoff.csv"; a.click();
 });
 

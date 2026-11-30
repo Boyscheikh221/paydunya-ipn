@@ -486,12 +486,17 @@ async function sendOrderEmails(orderId: string, reason?: string) {
   await notifyPayouts().catch((e) => logEvent("error", "parrainage", "Erreur pendant l'alerte de versement parrain", e));
 }
 
+// marque d'un client (⚠️ à surveiller / 🚫 bloqué), null s'il n'en a pas
+async function flagOf(email: string) {
+  const { data } = await db.from("customer_flags").select("level, reason").eq("email", String(email || "").toLowerCase().trim()).maybeSingle();
+  return data ? { level: data.level, reason: data.reason } : null;
+}
 // Vente faite par WhatsApp / en direct : crée la commande (plusieurs articles possibles)
 // deno-lint-ignore no-explicit-any
 async function createAdminOrder(body: any): Promise<Response | { o: any }> {
-  const name = str(body.name, 100);
-  const email = str(body.email, 200).toLowerCase();
-  if (name.length < 2) return json({ error: "nom_invalide" }, 400);
+  // nom facultatif : vide → « Client WhatsApp » ; le client le donne lui-même avant de voir sa première clé (page commande)
+  const name = str(body.name, 100).trim().length >= 2 ? str(body.name, 100).trim() : "Client WhatsApp";
+  const email = str(body.email, 200).toLowerCase().trim();
   if (!email.includes("@")) return json({ error: "email_invalide" }, 400);
   const lines = (Array.isArray(body.items) ? body.items : []).slice(0, 20)
     // unit_price : prix par ligne imposé (devis converti) ; sinon prix du site, ramené au montant réellement payé
@@ -1153,21 +1158,35 @@ Deno.serve(async (req) => {
         if (error) return json({ error: error.message }, 500);
         const counts: Record<string, number> = {};
         for (const r of all ?? []) counts[r.status] = (counts[r.status] ?? 0) + 1;
-        return json({ rows: data, counts });
+        // clients marqués (⚠️ à surveiller / 🚫 bloqué)
+        const { data: fl } = await db.from("customer_flags").select("email, level, reason").in("email", [...new Set((data ?? []).map((o) => String(o.email).toLowerCase()))]);
+        return json({ rows: data, counts, flags: Object.fromEntries((fl ?? []).map((f) => [f.email, { level: f.level, reason: f.reason }])) });
       }
 
       case "order_create": { // vente faite par WhatsApp / en direct (plusieurs articles possibles)
         const c = await createAdminOrder(body);
         if (c instanceof Response) return c;
         const result = body.deliver === true ? await deliver(c.o.id) : null;
-        return json({ order: c.o, result });
+        // l'admin doit savoir si un email est parti (et lequel)
+        let email: { sent: boolean; kind: string } = { sent: false, kind: "none" };
+        if (result) {
+          const { data: o2 } = await db.from("orders").select("emailed_at, order_items(install_emailed_at, status)").eq("id", c.o.id).maybeSingle();
+          // deno-lint-ignore no-explicit-any
+          const its = (o2?.order_items ?? []) as any[];
+          email = o2?.emailed_at ? { sent: true, kind: "key" }
+            : its.some((i) => i.install_emailed_at) ? { sent: true, kind: "install" }
+            : { sent: false, kind: its.some((i) => i.status === "awaiting_install") ? "pack_or_manual" : "none" };
+        }
+        return json({ order: c.o, result, email, flag: await flagOf(c.o.email) });
       }
 
       case "manual_send": { // vente WhatsApp : clé(s) du stock + email au modèle du produit, enregistrée comme commande
         const c = await createAdminOrder({ ...body, name: str(body.name, 100) || "Client WhatsApp", items: [{ product_id: body.product_id, qty: body.qty }] });
         if (c instanceof Response) return c;
         if (body.mode === "locked") { // clé verrouillée : commande en attente, email sans la clé
-          await db.from("order_items").update({ claim_requested_at: new Date().toISOString() }).eq("order_id", c.o.id); // au déblocage : la clé directement
+          // au déblocage : la clé directement (sauf produit « clé envoyée à la main » ou pack : l'admin libère lui-même)
+          const { data: mp } = await db.from("products").select("manual_key").eq("id", str(body.product_id, 40)).maybeSingle();
+          if (!mp?.manual_key) await db.from("order_items").update({ claim_requested_at: new Date().toISOString() }).eq("order_id", c.o.id);
           await db.from("orders").update({ key_locked: true, payment_ref: str(body.payment_ref, 100) || null }).eq("id", c.o.id);
           const units = await keyUnits([str(body.product_id, 40)]);
           const u = units[str(body.product_id, 40)];
@@ -1290,6 +1309,21 @@ Deno.serve(async (req) => {
         return json({ result: await deliver(body.id, true) });
       }
 
+      case "client_flag_set": { // ⚠️ à surveiller / 🚫 bloqué (exclu des offres) / retirer la marque
+        const email = str(body.email, 200).toLowerCase().trim();
+        if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return json({ error: "email_invalide" }, 400);
+        if (!["watch", "blocked"].includes(body.level)) {
+          const { error } = await db.from("customer_flags").delete().eq("email", email);
+          if (error) return json({ error: error.message }, 500);
+          await logEvent("info", "admin", "Marque client retirée", { email });
+          return json({ ok: true, flag: null });
+        }
+        const row = { email, level: body.level, reason: str(body.reason, 300) || null, updated_at: new Date().toISOString() };
+        const { error } = await db.from("customer_flags").upsert(row);
+        if (error) return json({ error: error.message }, 500);
+        await logEvent("info", "admin", body.level === "blocked" ? "Client bloqué (exclu des offres)" : "Client à surveiller", { email });
+        return json({ ok: true, flag: { level: row.level, reason: row.reason } });
+      }
       case "client_lookup": { // envoi manuel : nom et téléphone d'un client déjà connu, à partir de son email
         const email = str(body.email, 200).toLowerCase().trim();
         if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return json({ found: false });
@@ -1299,7 +1333,7 @@ Deno.serve(async (req) => {
         ]);
         const real = (n?: string | null) => n && !/^client (whatsapp|facebook)$/i.test(n.trim()) ? n : ""; // pas le nom par défaut
         const name = real(c?.name) || real(o?.customer_name), phone = c?.phone || o?.phone || "";
-        return json({ found: !!(name || phone), name, phone, company: o?.billing_company ?? "", address: o?.billing_address ?? "" });
+        return json({ found: !!(name || phone), name, phone, company: o?.billing_company ?? "", address: o?.billing_address ?? "", flag: await flagOf(email) });
       }
 
       case "order_invoice_send": { // envoyer la facture au client par email
@@ -1481,7 +1515,10 @@ Deno.serve(async (req) => {
         const { data, error } = await db.from("orders").select("id, ref, email, customer_name, public_token, status, order_items(id, product_id, product_name, status)")
           .eq("status", "delivered").is("review_asked_at", null).lte("delivered_at", since).order("delivered_at", { ascending: true }).limit(1000);
         if (error) return json({ error: error.message }, 500);
-        const list = await reviewables(data ?? []);
+        // clients bloqués : jamais de demande d'avis groupée
+        const { data: bl } = await db.from("customer_flags").select("email").eq("level", "blocked").limit(10000);
+        const blocked = new Set((bl ?? []).map((b) => b.email));
+        const list = (await reviewables((data ?? []).filter((o) => !blocked.has(String(o.email).toLowerCase()))));
         if (body.dry === true) return json({ count: list.length, batch: Math.min(list.length, REVIEW_BATCH) });
         let sent = 0, failed = 0;
         for (const x of list.slice(0, REVIEW_BATCH)) {
@@ -1957,7 +1994,13 @@ Deno.serve(async (req) => {
         const { data: lp } = await db.from("loyalty_points").select("email").limit(50000);
         const pts: Record<string, number> = {};
         await Promise.all([...new Set((lp ?? []).map((r) => r.email))].map(async (e) => { const { data } = await db.rpc("loyalty_balance", { p_email: e }); pts[e] = Number(data) || 0; }));
-        return json({ rows: [...by.values()].map((c) => ({ ...c, codes: [...c.codes], points: pts[c.email] ?? 0, marketing: mkBy[c.email]?.optin === true, marketing_at: mkBy[c.email]?.optin_at ?? null })) });
+        // clients marqués : un client bloqué n'est jamais compté parmi les inscrits aux offres
+        const { data: fl } = await db.from("customer_flags").select("email, level, reason, updated_at").limit(10000);
+        const flBy = Object.fromEntries((fl ?? []).map((f) => [f.email, f]));
+        for (const f of fl ?? []) if (!by.has(f.email)) by.set(f.email, { email: f.email, name: "", phone: null, ip: null, orders: [], spent: 0, paid_orders: 0, codes: new Set(), first: f.updated_at, last: f.updated_at });
+        return json({ rows: [...by.values()].map((c) => ({ ...c, codes: [...c.codes], points: pts[c.email] ?? 0,
+          flag: flBy[c.email] ? { level: flBy[c.email].level, reason: flBy[c.email].reason, at: flBy[c.email].updated_at } : null,
+          marketing: mkBy[c.email]?.optin === true && flBy[c.email]?.level !== "blocked", marketing_at: mkBy[c.email]?.optin_at ?? null })) });
       }
       case "loyalty_history": { // 🎁 points fidélité d'un client : solde et mouvements
         const email = str(body.email, 200).toLowerCase();
@@ -1984,7 +2027,11 @@ Deno.serve(async (req) => {
           return (await q).count ?? 0;
         };
         const [w, m, y, all] = await Promise.all([cnt(7), cnt(30), cnt(365), cnt()]);
-        const { count: optin } = await db.from("marketing_contacts").select("email", { count: "exact", head: true }).eq("optin", true);
+        const { count: optinAll } = await db.from("marketing_contacts").select("email", { count: "exact", head: true }).eq("optin", true);
+        // clients bloqués : jamais comptés parmi les inscrits aux offres
+        const { data: blk } = await db.from("customer_flags").select("email").eq("level", "blocked").limit(10000);
+        const { count: optinBlocked } = (blk ?? []).length ? await db.from("marketing_contacts").select("email", { count: "exact", head: true }).eq("optin", true).in("email", (blk ?? []).map((b) => b.email)) : { count: 0 };
+        const optin = Math.max(0, (optinAll ?? 0) - (optinBlocked ?? 0));
         return json({ week: w, month: m, year: y, total: all, optin: optin ?? 0 });
       }
 
