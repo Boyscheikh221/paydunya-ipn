@@ -1788,7 +1788,9 @@ async function handle(req: Request): Promise<Response> {
         items: items.map((i) => {
           const link = linkByItem[i.id];
           let download = null;
-          if (["delivered", "awaiting_install"].includes(i.status) && i.products?.installer_path && ["key_file", "file"].includes(i.delivery_type)) {
+          // clé verrouillée (pas encore payé) : le logiciel est déjà disponible, la clé attend la validation du paiement
+          const lockedDl = o.status === "pending" && !!o.key_locked && i.status === "pending";
+          if ((["delivered", "awaiting_install"].includes(i.status) || lockedDl) && i.products?.installer_path && ["key_file", "file"].includes(i.delivery_type)) {
             let state = "none";
             // délai de grâce de 30 min après le premier clic (voir consume_download)
             const grace = link?.last_download_at && Date.now() - new Date(link.last_download_at).getTime() < 30 * 60_000;
@@ -1801,7 +1803,7 @@ async function handle(req: Request): Promise<Response> {
             // pack libéré clé par clé : les clés déjà libérées s'affichent avant la livraison complète de l'article
             keys: (i.status === "delivered" || i.status === "awaiting_install") && !needName ? (keysByItem[i.id] ?? []) : [],
             key_names: (i.status === "delivered" || i.status === "awaiting_install") && !needName ? (keyNamesByItem[i.id] ?? []) : [],
-            pack_downloads: ["delivered", "awaiting_install"].includes(i.status) ? (packLinks[i.id] ?? []).map((l) => {
+            pack_downloads: ["delivered", "awaiting_install"].includes(i.status) || (o.status === "pending" && !!o.key_locked && i.status === "pending") ? (packLinks[i.id] ?? []).map((l) => {
               const st = linkState(l);
               return { name: l.products?.name ?? "", state: st, token: st === "ready" ? l.token : null };
             }) : [],

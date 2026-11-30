@@ -574,9 +574,36 @@ async function postToFacebook(p: any): Promise<{ ok: boolean; reason?: string; i
 }
 
 // Clé verrouillée : email « votre clé vous attend » (la clé n'y figure pas), bouton vers la page de commande
+// Clé verrouillée (pas encore payé) : liens de téléchargement à usage unique créés dès l'enregistrement,
+// pour que le client installe le logiciel en attendant. La livraison ne recrée pas un lien qui existe déjà.
+async function lockedDownloads(orderId: string): Promise<number> {
+  const { data: o } = await db.from("orders").select("id, ref, email, order_items(id, product_id, delivery_type)").eq("id", orderId).maybeSingle();
+  if (!o) return 0;
+  const rows: Record<string, unknown>[] = [];
+  const exp = new Date(Date.now() + LINK_DAYS * 86_400_000).toISOString(), now = new Date().toISOString();
+  // deno-lint-ignore no-explicit-any
+  for (const it of (o.order_items ?? []) as any[]) {
+    if (!["key", "key_file", "file"].includes(it.delivery_type) || !it.product_id) continue;
+    const { data: comps } = await db.from("product_bundle_items").select("component_id").eq("bundle_id", it.product_id);
+    const ids = [it.product_id, ...(comps ?? []).map((r) => r.component_id)];
+    const { data: ps } = await db.from("products").select("id, delivery_type, installer_path, manual_link").in("id", ids);
+    for (const x of ps ?? []) {
+      if (!x.installer_path || x.manual_link || !["key_file", "file"].includes(x.delivery_type)) continue;
+      if (x.id === it.product_id && !["key_file", "file"].includes(it.delivery_type)) continue;
+      rows.push({ token: newToken(), email: o.email, note: o.ref, status: "active", max_downloads: 1, expires_at: exp, activated_at: now, order_id: o.id, order_item_id: it.id, product_id: x.id });
+    }
+  }
+  if (!rows.length) return 0;
+  const { error } = await db.from("downloads").insert(rows);
+  if (error) { await logEvent("error", "livraison", "Lien du logiciel non créé (clé verrouillée)", { erreur: error.message }, o.ref); return 0; }
+  return rows.length;
+}
+
 async function sendLockedEmail(orderId: string): Promise<{ sent: boolean; kind: string; reason?: string }> {
   const { data: o } = await db.from("orders").select("ref, public_token, customer_name, email, amount_fcfa, order_items(product_name, quantity)").eq("id", orderId).maybeSingle();
   if (!o) return { sent: false, kind: "locked", reason: "not_found" };
+  const { count: nDl } = await db.from("downloads").select("token", { count: "exact", head: true }).eq("order_id", orderId).eq("status", "active");
+  const withDl = (nDl ?? 0) > 0;
   const { site, wa } = siteCtx();
   const link = site + "/commande.html?o=" + encodeURIComponent(o.public_token);
   const pay = "https://wa.me/" + wa + "?text=" + encodeURIComponent("Bonjour, je veux régler ma commande " + o.ref + " (" + fcfaTxt(o.amount_fcfa) + ").");
@@ -586,11 +613,14 @@ async function sendLockedEmail(orderId: string): Promise<{ sent: boolean; kind: 
   const html = P(esc(hello(o.customer_name))) + P("Votre clé de licence est prête et réservée pour vous :") + P(`<b>${prods.map(esc).join("<br>")}</b>`) +
     P(`<b>Pour la recevoir, réglez ${esc(fcfaTxt(o.amount_fcfa))} par Wave ou Orange Money.</b> Écrivez-nous sur WhatsApp (bouton vert ci-dessous) : nous vous donnons le numéro, puis nous confirmons votre paiement.`) +
     P("Dès que le paiement est confirmé, la clé s'affiche sur votre page de commande et vous la recevez aussi par email.") +
-    `<p style="text-align:center;margin:22px 0"><a href="${esc(link)}" style="display:inline-block;background:${EM.O};color:#fff;font-weight:800;text-decoration:none;padding:14px 22px;border-radius:10px">Voir ma commande</a></p>` +
+    (withDl ? P("<b>En attendant, vous pouvez déjà installer le logiciel</b> : le bouton ci-dessous ouvre votre page de commande, où se trouve le lien de téléchargement. " + LINK_TXT) : "") +
+    `<p style="text-align:center;margin:22px 0"><a href="${esc(link)}" style="display:inline-block;background:${EM.O};color:#fff;font-weight:800;text-decoration:none;padding:14px 22px;border-radius:10px">${withDl ? "⬇ Télécharger le logiciel" : "Voir ma commande"}</a></p>` +
     `<p style="margin:18px 0 12px"><a href="${esc(pay)}" style="display:inline-block;background:#25D366;color:#fff;font-weight:800;text-decoration:none;padding:11px 18px;border-radius:10px">💬 Régler sur WhatsApp</a></p>`;
   const text = hello(o.customer_name) + "\n\nVotre clé de licence est prête et réservée pour vous :\n" + prods.join("\n") +
     "\n\nPour la recevoir, réglez " + fcfaTxt(o.amount_fcfa) + " par Wave ou Orange Money. Écrivez-nous sur WhatsApp : nous vous donnons le numéro, puis nous confirmons votre paiement.\n" +
-    "Dès que le paiement est confirmé, la clé s'affiche sur votre page de commande et vous la recevez aussi par email.\n\nVoir ma commande : " + link +
+    "Dès que le paiement est confirmé, la clé s'affiche sur votre page de commande et vous la recevez aussi par email.\n" +
+    (withDl ? "\nEn attendant, vous pouvez déjà installer le logiciel depuis votre page de commande. " + LINK_TXT + "\n" : "") +
+    "\nVoir ma commande : " + link +
     "\nRégler sur WhatsApp : " + pay + footerText(o.ref, undefined, true);
   const r = await resendSend(o.email, { subject: "Votre clé vous attend — commande " + o.ref, html: wrapHtml(html, o.ref, undefined, true), text, headers: { "X-Entity-Ref-ID": o.ref } });
   return r.ok ? { sent: true, kind: "locked" } : { sent: false, kind: "locked", reason: r.reason };
@@ -1188,6 +1218,7 @@ Deno.serve(async (req) => {
           const { data: mp } = await db.from("products").select("manual_key").eq("id", str(body.product_id, 40)).maybeSingle();
           if (!mp?.manual_key) await db.from("order_items").update({ claim_requested_at: new Date().toISOString() }).eq("order_id", c.o.id);
           await db.from("orders").update({ key_locked: true, payment_ref: str(body.payment_ref, 100) || null }).eq("id", c.o.id);
+          await lockedDownloads(c.o.id); // le logiciel part tout de suite (le client installe pendant qu'il paie), la clé reste verrouillée
           const units = await keyUnits([str(body.product_id, 40)]);
           const u = units[str(body.product_id, 40)];
           const stock = u?.unlimited ? 9999 : u?.units ?? 0;
