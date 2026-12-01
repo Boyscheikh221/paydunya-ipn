@@ -230,6 +230,20 @@
   .ph .x, .tx, .swt, .seg button, .edbar button { min-height:0; }
   :focus-visible { outline:3px solid var(--orange); outline-offset:2px; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset:0; }
+  /* ---------- choix rapide d'un produit : recherche + catégorie (vente manuelle, envoi manuel) ---------- */
+  .pp { display:flex; flex-wrap:wrap; gap:6px; flex:1 1 380px; min-width:0; }
+  .pp .pp-cat { flex:0 1 190px; min-width:0; }
+  .pp .pp-q { flex:1 1 200px; min-width:0; }
+  .pp-list { flex:1 1 100%; list-style:none; margin:0; padding:4px; max-height:300px; overflow-y:auto; background:#fff; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 6px 18px rgba(15,42,107,.12); }
+  .pp-list li { display:flex; flex-direction:column; justify-content:center; gap:1px; min-height:44px; padding:6px 10px; border-radius:6px; cursor:pointer; }
+  .pp-list li.on { background:#E8F1FC; box-shadow:inset 3px 0 0 var(--bleu); }
+  .pp-list li .pn { font-weight:700; color:var(--nuit); }
+  .pp-list li .pn mark { background:#FDE9C4; color:inherit; border-radius:3px; padding:0 1px; }
+  .pp-list li .pm { font-size:12.5px; color:var(--gris); }
+  .pp-list li .pm .ko { color:var(--rouge); font-weight:700; }
+  .pp-list li.pp-none { cursor:default; color:var(--gris); }
+  .pp-list li.pp-head { min-height:0; cursor:default; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--gris); padding:6px 10px 2px; }
+  @media (max-width:640px) { .pp .pp-cat, .pp .pp-q { flex:1 1 100%; } .pp-list { max-height:260px; } }
   /* menu en groupes */
   nav .ngroup { font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:#8ea3cc; padding:14px 10px 4px; }
   nav .ngroup:first-of-type { padding-top:2px; }
@@ -2092,25 +2106,122 @@ async function loadOrders() {
 $("oRefresh").addEventListener("click", () => loadOrders().catch((e) => toast(errMsg(e))));
 $("oStatus").addEventListener("change", () => loadOrders().catch((e) => toast(errMsg(e))));
 $("oSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") loadOrders().catch((er) => toast(errMsg(er))); });
+// ---------- choix rapide d'un produit : catégorie + recherche par le début du nom ----------
+// remplace visuellement une <select> de produits (elle reste cachée : le reste du code lit toujours sa valeur)
+const PP_RECENT = "lo_pp_recent";
+function ppRecent() { try { return JSON.parse(localStorage.getItem(PP_RECENT) || "[]"); } catch { return []; } }
+function ppRemember(id) { try { localStorage.setItem(PP_RECENT, JSON.stringify([id, ...ppRecent().filter((x) => x !== id)].slice(0, 5))); } catch { /* navigateur privé */ } }
+let ppSeq = 0;
+const ppHead = (t) => { const li = el("li", t, "pp-head"); li.setAttribute("role", "presentation"); return li; };
+function prodPicker(sel) {
+  if (sel._pp) { sel._pp.sync(); return sel._pp.box; }
+  const n = ++ppSeq, box = el("div", null, "pp");
+  const cat = el("select", null, "pp-cat"); cat.setAttribute("aria-label", "Catégorie du produit");
+  const q = el("input", null, "pp-q"); q.type = "search"; q.autocomplete = "off"; q.spellcheck = false; q.enterKeyHint = "done";
+  q.placeholder = "Tapez le nom : win 11, office 2021…"; q.setAttribute("aria-label", "Produit : tapez le début du nom");
+  q.setAttribute("role", "combobox"); q.setAttribute("aria-autocomplete", "list"); q.setAttribute("aria-expanded", "false"); q.setAttribute("aria-controls", "ppList" + n);
+  const list = el("ul", null, "pp-list hidden"); list.id = "ppList" + n; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "Produits trouvés");
+  list.addEventListener("mousedown", (e) => e.preventDefault()); // la barre de défilement ne ferme pas la liste
+  sel.classList.add("hidden"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+  sel.replaceWith(box); box.append(cat, q, list, sel);
+  let items = [], on = -1;
+  const ids = () => new Set([...sel.options].map((o) => o.value).filter(Boolean)); // seulement les produits proposés par cette liste
+  const cur = () => products.find((x) => x.id === sel.value);
+  const catPath = (id) => { const c = categories.find((k) => k.id === id); if (!c) return ""; const par = categories.find((k) => k.id === c.parent_id); return par ? par.name + " › " + c.name : c.name; };
+  const inCat = (p) => !cat.value || p.category_id === cat.value || categories.some((k) => k.id === p.category_id && k.parent_id === cat.value);
+  const stockTxt = (p) => {
+    if (isPack(p)) return ["📦 pack"];
+    if (p.delivery_type === "physical") return p.stock_qty == null ? ["quantité illimitée"] : [p.stock_qty + " en stock", p.stock_qty <= 0];
+    if (!STOCK_TYPES.includes(p.delivery_type)) return [p.manual_key ? "clé envoyée à la main" : ""];
+    const st = stock.find((x) => x.id === (p.key_source_id || p.id)); if (!st) return [""];
+    return st.reusable ? ["clé réutilisable"] : [st.available + " clé" + (st.available > 1 ? "s" : "") + " en stock", st.available <= 0];
+  };
+  function fillCats() {
+    const keep = cat.value, avail = ids(), has = (c) => products.some((p) => avail.has(p.id) && (p.category_id === c.id || categories.some((k) => k.id === p.category_id && k.parent_id === c.id)));
+    cat.replaceChildren(new Option("Toutes les catégories", ""), ...catTree().filter(has).map((c) => new Option((c.parent_id ? "  ↳ " : "") + c.name, c.id)));
+    if ([...cat.options].some((o) => o.value === keep)) cat.value = keep;
+  }
+  function sync() { fillCats(); const p = cur(); q.value = p ? p.name : ""; }
+  function hl(name, words) { // met en évidence les mots tapés (sans tenir compte des accents)
+    const out = el("span", null, "pn"), low = plain(name); let i = 0;
+    const marks = []; for (const w of words) { const k = low.indexOf(w); if (k >= 0) marks.push([k, k + w.length]); }
+    marks.sort((a, b) => a[0] - b[0]);
+    for (const [a, b] of marks) { if (a < i) continue; out.append(name.slice(i, a), el("mark", name.slice(a, b))); i = b; }
+    out.append(name.slice(i)); return out;
+  }
+  function render() {
+    const p0 = cur(), typed = q.value.trim() && !(p0 && q.value === p0.name) ? q.value : "";
+    const words = plain(typed).split(/\s+/).filter(Boolean), avail = ids(), recent = ppRecent();
+    const byName = (a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true });
+    const score = (p) => { const nm = plain(p.name); if (!words.length) return 0; if (nm.startsWith(words.join(" "))) return 0;
+      return words.every((w) => (" " + nm).includes(" " + w)) ? 1 : 2; };
+    items = products.filter((p) => avail.has(p.id) && inCat(p) && words.every((w) => plain(p.name + " " + (p.sku || "") + " " + catPath(p.category_id)).includes(w)))
+      .sort((a, b) => score(a) - score(b) || (!words.length && !cat.value ? (recent.indexOf(a.id) + 1 || 99) - (recent.indexOf(b.id) + 1 || 99) : 0) || Number(!!b.active) - Number(!!a.active) || Number(!!stockTxt(a)[1]) - Number(!!stockTxt(b)[1]) || byName(a, b))
+      .slice(0, 60);
+    on = items.length ? Math.max(0, items.findIndex((p) => p.id === sel.value && !words.length)) : -1;
+    const rows = [];
+    const showRecent = !words.length && !cat.value && recent.some((id) => items.some((p) => p.id === id));
+    items.forEach((p, i) => {
+      if (showRecent && i === 0) rows.push(ppHead("Choisis récemment"));
+      if (showRecent && i > 0 && recent.includes(items[i - 1].id) && !recent.includes(p.id)) rows.push(ppHead("Tous les produits"));
+      const li = el("li"); li.id = "ppList" + n + "o" + i; li.setAttribute("role", "option"); li._i = i;
+      const [st, ko] = stockTxt(p), meta = el("span", null, "pm");
+      meta.append([catPath(p.category_id), fcfa(p.price_fcfa)].filter(Boolean).join(" · "));
+      if (st) { meta.append(" · "); meta.append(el("span", st, ko ? "ko" : "")); }
+      if (!p.active) meta.append(" · brouillon");
+      li.append(hl(p.name, words), meta);
+      li.addEventListener("click", () => choose(i));
+      rows.push(li);
+    });
+    if (!items.length) rows.push(el("li", "Aucun produit trouvé. Essayez un autre mot" + (cat.value ? " ou « Toutes les catégories »." : "."), "pp-none"));
+    list.replaceChildren(...rows); mark();
+  }
+  function mark() {
+    for (const li of list.querySelectorAll("[role=option]")) { const a = li._i === on; li.classList.toggle("on", a); li.setAttribute("aria-selected", a ? "true" : "false"); if (a) li.scrollIntoView({ block: "nearest" }); }
+    if (on >= 0) q.setAttribute("aria-activedescendant", "ppList" + n + "o" + on); else q.removeAttribute("aria-activedescendant");
+  }
+  function open() { render(); list.classList.remove("hidden"); q.setAttribute("aria-expanded", "true"); }
+  function close(restore) { list.classList.add("hidden"); q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); if (restore) { const p = cur(); q.value = p ? p.name : ""; } }
+  function choose(i) {
+    const p = items[i]; if (!p) return;
+    sel.value = p.id; ppRemember(p.id); q.value = p.name; close(false);
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  q.addEventListener("focus", () => { q.select(); open(); });
+  q.addEventListener("click", () => { if (list.classList.contains("hidden")) open(); });
+  q.addEventListener("input", open);
+  q.addEventListener("blur", () => close(true));
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (list.classList.contains("hidden")) return open();
+      if (items.length) { on = (on + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; mark(); } }
+    else if (e.key === "Enter") { if (!list.classList.contains("hidden") && on >= 0) { e.preventDefault(); choose(on); } }
+    else if (e.key === "Escape") { if (!list.classList.contains("hidden")) { e.preventDefault(); close(true); } }
+  });
+  cat.addEventListener("change", () => { q.value = ""; q.focus(); open(); });
+  sel._pp = { box, sync, focus: () => q.focus() };
+  sync(); return box;
+}
+
 // une ligne par produit : produit, quantité, prix unitaire (pré-rempli avec le prix du site, modifiable)
 function saleLines() {
   return [...$("nLines").children].map((r) => ({ product_id: r._s.value, qty: Math.max(1, Number(r._q.value) || 1),
     unit_price: r._u.value.trim() === "" ? (products.find((x) => x.id === r._s.value)?.price_fcfa ?? 0) : Math.max(0, Math.round(Number(r._u.value) || 0)) }));
 }
 function nTotal() { const t = saleLines().reduce((n, i) => n + i.qty * i.unit_price, 0); $("nTotal").textContent = $("nLines").children.length ? fcfa(t) : "—"; return t; }
-function addSaleLine() {
+function addSaleLine(focus) {
   const row = el("div", null, "bar"); row.style.marginBottom = "6px";
-  const s = el("select"); s.className = "grow"; for (const p of products) s.append(new Option(p.name + " — " + fcfa(p.price_fcfa), p.id));
+  const s = el("select"); s.append(new Option("", "")); for (const p of products) s.append(new Option(p.name + " — " + fcfa(p.price_fcfa), p.id));
   const q = el("input"); q.type = "number"; q.min = "1"; q.value = "1"; q.style.width = "70px"; q.title = "Quantité";
   const u = el("input"); u.type = "number"; u.min = "0"; u.style.width = "120px"; u.title = "Prix unitaire (FCFA)";
-  const def = () => products.find((x) => x.id === s.value)?.price_fcfa ?? 0;
+  const def = () => products.find((x) => x.id === s.value)?.price_fcfa ?? "";
   const reset = btn("↺", "grey", () => { u.value = def(); nTotal(); }); reset.title = "Remettre le prix du site";
   u.value = def();
   s.addEventListener("change", () => { u.value = def(); nTotal(); });
   q.addEventListener("input", nTotal); u.addEventListener("input", nTotal);
   row._s = s; row._q = q; row._u = u;
   row.append(s, el("span", "Qté", "small"), q, el("span", "Prix unitaire", "small"), u, reset, btn("✕", "grey", () => { row.remove(); nTotal(); }));
-  $("nLines").append(row); nTotal();
+  $("nLines").append(row); prodPicker(s); nTotal();
+  if (focus) s._pp.focus();
 }
 // ce qui part (ou non) par email, selon « Déjà payé ? »
 function nMailInfo() {
@@ -2121,10 +2232,13 @@ function nMailInfo() {
 }
 $("nDeliver").addEventListener("change", nMailInfo);
 $("nLines").addEventListener("change", nMailInfo);
-$("oNewBtn").addEventListener("click", () => { $("oNew").classList.toggle("hidden"); if (!$("nLines").childNodes.length) addSaleLine(); nMailInfo(); });
-$("nAddLine").addEventListener("click", addSaleLine);
+$("oNewBtn").addEventListener("click", () => { $("oNew").classList.toggle("hidden"); if (!$("nLines").childNodes.length) addSaleLine(!$("oNew").classList.contains("hidden")); nMailInfo(); });
+$("nAddLine").addEventListener("click", () => addSaleLine(true));
 $("nCancel").addEventListener("click", () => $("oNew").classList.add("hidden"));
 $("nSave").addEventListener("click", async () => {
+  const empty = [...$("nLines").children].find((r) => !r._s.value);
+  if (!$("nLines").children.length) { toast("Ajoutez au moins un produit."); return; }
+  if (empty) { toast("Choisissez le produit de chaque ligne (ou retirez la ligne avec ✕)."); empty._s._pp.focus(); return; }
   if ($("nDeliver").value === "yes" && !await uiConfirm("Vous avez bien reçu le paiement ?\nLa commande sera livrée tout de suite : le client recevra ses clés.")) return;
   try {
     const items = saleLines();
@@ -3275,6 +3389,7 @@ function fillProdSelect(id, info) {
   const s = $(id), keep = s.value;
   s.replaceChildren(...products.map((p) => new Option(p.name + " — " + fcfa(p.price_fcfa), p.id)));
   if (keep && products.some((p) => p.id === keep)) s.value = keep;
+  prodPicker(s);
   const show = () => { const p = products.find((x) => x.id === s.value); if (id === "mProd" && p) { $("mAmount").value = p.price_fcfa; mAmountInfo(); $("mModeBox").classList.toggle("hidden", !(p.two_step && ["key", "key_file"].includes(p.delivery_type))); } $(info).textContent = p ? (p.two_step && info === "mTplInfo" ? "Produit en 2 temps : d'abord « " + instNameOf(p) + " » (logiciel + bouton), puis « " + tplNameOf(p) + " » avec la clé quand le client a fini l'installation" : "Modèle d'email utilisé : « " + tplNameOf(p) + " »") + (STOCK_TYPES.includes(p.delivery_type) ? "" : " · ce produit n'a pas de clé en stock (" + TYPES[p.delivery_type] + ")") : ""; };
   s.onchange = show; show();
 }
