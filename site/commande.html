@@ -74,7 +74,10 @@ async function startPay(btn, msg) {
 
 // bouton « Télécharger » (lien à usage unique, recliquable 30 min)
 function dlBlock(body, dl, label, withNote = true) {
-  if (dl.state === "ready") {
+  if (dl.state === "locked") { // vente manuelle : le lien est activé par notre équipe
+    body.append(el("button", { class: "btn block", disabled: true, style: "margin-top:10px;opacity:.6;cursor:not-allowed", text: "🔒 " + label }),
+      el("p", { class: "note", text: "Ce lien de téléchargement est activé par notre équipe très vite. Nous vous prévenons par email, puis le bouton devient cliquable ici." }));
+  } else if (dl.state === "ready") {
     const b = el("button", { class: "btn block", style: "margin-top:10px", text: label });
     b.addEventListener("click", async () => {
       b.disabled = true; b.textContent = "Préparation…";

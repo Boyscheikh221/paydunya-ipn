@@ -1,7 +1,8 @@
 -- 76 : commandes manuelles (créées dans l'admin) = clé envoyée à la main
 -- Règle de Cheikh (01/12/2026) : pour une vente manuelle, aucune clé ne part sans son clic,
 -- même quand le client clique « J'ai fini l'installation ». Les commandes payées en ligne restent automatiques.
--- Seul changement par rapport à 58 : la ligne two_step (o.source = 'admin').
+-- Changements par rapport à 58 : la ligne two_step (o.source = 'admin') et, pour une commande manuelle,
+-- les liens du logiciel sont créés « pending » (visibles mais pas cliquables) : l'admin les active (« Déverrouiller le lien du logiciel »).
 
 create or replace function public.deliver_order_v3(p_order_id uuid, p_tokens text[], p_days int default 7, p_force boolean default false)
 returns jsonb
@@ -87,7 +88,7 @@ begin
           return jsonb_build_object('ok', false, 'reason', 'tokens_missing');
         end if;
         insert into public.downloads (token, email, note, status, max_downloads, expires_at, activated_at, order_id, order_item_id, product_id)
-        values (p_tokens[ti], o.email, o.ref, 'active', 1, now() + make_interval(days => greatest(1, least(p_days, 90))), now(), o.id, it.id, src.id);
+        values (p_tokens[ti], o.email, o.ref, case when o.source = 'admin' then 'pending' else 'active' end, 1, now() + make_interval(days => greatest(1, least(p_days, 90))), case when o.source = 'admin' then null else now() end, o.id, it.id, src.id);
         ti := ti + 1;
       end loop;
       update public.order_items set status = 'awaiting_install' where id = it.id;
@@ -126,7 +127,7 @@ begin
         return jsonb_build_object('ok', false, 'reason', 'tokens_missing');
       end if;
       insert into public.downloads (token, email, note, status, max_downloads, expires_at, activated_at, order_id, order_item_id, product_id)
-      values (p_tokens[ti], o.email, o.ref, 'active', 1, now() + make_interval(days => greatest(1, least(p_days, 90))), now(), o.id, it.id, src.id);
+      values (p_tokens[ti], o.email, o.ref, case when o.source = 'admin' then 'pending' else 'active' end, 1, now() + make_interval(days => greatest(1, least(p_days, 90))), case when o.source = 'admin' then null else now() end, o.id, it.id, src.id);
       ti := ti + 1;
     end loop;
 

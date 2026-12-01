@@ -1116,7 +1116,7 @@ const ST = {
   pending: "En attente", paid: "Payée, sans stock", processing: "À traiter", installing: "Installation en cours", delivered: "Livrée", cancelled: "Annulée",
   waiting_stock: "Attend du stock", to_process: "À traiter", awaiting_install: "Le client installe",
   available: "Disponible", sent: "Envoyée", disabled: "Désactivée",
-  active: "Actif", revoked: "Désactivé", used: "Utilisé", expired: "Expiré", on: "Activée", off: "Désactivée",
+  active: "Actif", revoked: "Désactivé", link_locked: "🔒 Verrouillé", used: "Utilisé", expired: "Expiré", on: "Activée", off: "Désactivée",
   sale: "En vente", hidden: "Caché", visible: "Visible", pub: "Publié", draft: "Brouillon",
 };
 const TYPES = { key: "Clé", key_file: "Clé + logiciel", file: "Logiciel", stock: "Identifiants", manual: "Service manuel", physical: "Produit physique" };
@@ -1305,7 +1305,7 @@ const dt = (iso) => iso ? new Date(iso).toLocaleString("fr-FR", { day: "2-digit"
 const mask = (k) => { if (showKeys || !k) return k; const a = String(k).match(/^(Identifiant : .+?) \| Mot de passe : /); return a ? a[1] + " | Mot de passe : ••••••" : k.length < 12 ? k : k.slice(0, 5) + "•••••" + k.slice(-4); };
 async function copy(text, okMsg) { try { await navigator.clipboard.writeText(text); toast(okMsg || "Copié ✔"); } catch (_) { await uiPrompt("Copiez :", text); } }
 function waNumber(p) { let d = String(p || "").replace(/\D/g, ""); if (d.length === 9 && d[0] === "7") d = "221" + d; return d; }
-function linkState(l) { if (l.status !== "active") return l.status; if (l.download_count >= l.max_downloads) return "used"; if (new Date(l.expires_at) < new Date()) return "expired"; return "active"; }
+function linkState(l) { if (l.status === "pending") return "link_locked"; if (l.status !== "active") return l.status; if (l.download_count >= l.max_downloads) return "used"; if (new Date(l.expires_at) < new Date()) return "expired"; return "active"; }
 const run = (payload, okMsg, reload) => async () => {
   const d = await api(payload);
   if (d.result && d.result.reason !== "delivered" && d.result.reason !== "already_delivered") toast(ERR[d.result.reason] || d.result.reason);
@@ -1978,6 +1978,14 @@ async function loadOrders() {
         if (!url) return;
         await run({ action: "item_send_link", id: i.id, url: url.trim() }, "Lien envoyé au client ✔", reload)();
       }));
+      // 🔓 vente manuelle : liens du logiciel créés verrouillés, l'admin les active un par un (pack : un logiciel à la fois)
+      if (o.status !== "cancelled" && i.status !== "cancelled") (i.downloads || []).filter((d) => d.status === "pending").forEach((d) => {
+        const nm = d.products?.name && d.product_id !== i.product_id ? " : " + d.products.name : "";
+        acts.append(btn("🔓 Déverrouiller le lien" + nm, "org", async () => {
+          if (!await uiConfirm("Activer le lien de téléchargement" + (nm ? " de" + nm.slice(2) : "") + " pour " + (o.customer_name || o.email) + " ?\nLe client reçoit un email, la clé reste à envoyer par vous.")) return;
+          await run({ action: "order_unlock_link", id: o.id, token: d.token }, "Lien activé ✔ Email envoyé au client", reload)();
+        }));
+      });
       const pasteOk = exP && exP.manual_key && !isPack(exP) && STOCK_TYPES.includes(exP.delivery_type) && ["awaiting_install", "waiting_stock"].includes(i.status) && !["pending", "cancelled"].includes(o.status);
       if (pasteOk) acts.append(btn("🔑 Coller la clé et l'envoyer", "green", () => keyPaste(o, i, exP, reload)));
       if (i.status === "awaiting_install") acts.append(btn(packOpen ? "🔑 Libérer toutes les clés du pack" : pasteOk ? "Envoyer une clé déjà en stock" : "🔑 Envoyer la clé maintenant", packOpen || pasteOk ? "grey" : "green", async () => { if (await uiConfirm(packOpen ? "Libérer TOUTES les clés du pack maintenant ?" : "Envoyer la clé sans attendre que le client confirme l'installation ?")) await run({ action: "item_send_key_now", id: i.id }, "Clé envoyée ✔", reload)(); }));

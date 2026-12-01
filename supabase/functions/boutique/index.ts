@@ -333,18 +333,21 @@ async function sendInstallEmail(orderId: string, force = false): Promise<{ sent:
   let sent0 = 0;
   if (manualKey.length) {
     // deno-lint-ignore no-explicit-any
+    // vente manuelle : lien créé verrouillé (pending), l'admin l'active quand il le décide
+    const { count: nLocked } = await db.from("downloads").select("token", { count: "exact", head: true }).eq("order_id", o.id).eq("status", "pending");
+    const dlLocked = (nLocked ?? 0) > 0;
     const withDl = manualKey.some((i) => (i as any).products?.installer_path && !(i as any).products?.manual_link);
     const names = manualKey.map((i) => (Number(i.quantity) > 1 ? i.quantity + " × " : "") + i.product_name);
     const P = (t: string) => `<p style="margin:0 0 12px;line-height:1.6">${t}</p>`;
     const html = P(esc(hello(o.customer_name))) +
       P(`Merci pour votre commande <b>${esc(o.ref)}</b> (${esc(fcfaTxt(o.amount_fcfa))}). Votre paiement est bien reçu.`) +
       `<ul style="margin:0 0 12px;padding-left:20px;line-height:1.6">${names.map((x) => "<li>" + esc(x) + "</li>").join("")}</ul>` +
-      (withDl ? P("<b>Étape 1 :</b> téléchargez et installez le logiciel depuis votre page de commande (bouton ci-dessous). " + LINK_TXT) : "") +
+      (withDl ? P(dlLocked ? "<b>Étape 1 :</b> le lien de téléchargement du logiciel est sur votre page de commande. Il est activé par notre équipe très vite : nous vous prévenons par email." : "<b>Étape 1 :</b> téléchargez et installez le logiciel depuis votre page de commande (bouton ci-dessous). " + LINK_TXT) : "") +
       P(`🔑 <b>Votre clé d'activation vous est envoyée par notre équipe</b>, par email et sur votre page de commande, dans les plus brefs délais (jours ouvrés). Vous n'avez rien à faire.`) +
       `<p style="text-align:center;margin:22px 0"><a href="${esc(link0)}" style="display:inline-block;background:${EM.O};color:#fff;font-weight:800;text-decoration:none;padding:14px 22px;border-radius:10px">Voir ma commande</a></p>` +
       P("Une question ? Répondez à cet email ou écrivez-nous sur WhatsApp.") + waButtonHtml(wa0);
     const text = hello(o.customer_name) + "\n\nMerci pour votre commande " + o.ref + " (" + fcfaTxt(o.amount_fcfa) + "). Votre paiement est bien reçu.\n\n" + names.join("\n") +
-      (withDl ? "\n\nÉtape 1 : téléchargez et installez le logiciel depuis votre page de commande." : "") +
+      (withDl ? (dlLocked ? "\n\nÉtape 1 : le lien de téléchargement du logiciel est sur votre page de commande. Il est activé par notre équipe très vite : nous vous prévenons par email." : "\n\nÉtape 1 : téléchargez et installez le logiciel depuis votre page de commande.") : "") +
       "\n\nVotre clé d'activation vous est envoyée par notre équipe, par email et sur votre page de commande, dans les plus brefs délais.\n\nVoir ma commande : " + link0 + "\n\nAssistance WhatsApp : https://wa.me/" + wa0 + footerText(o.ref, undefined, true);
     const r = await resendSend(o.email, { subject: "Paiement reçu, votre clé arrive — commande " + o.ref, html: wrapHtml(html, o.ref, undefined, true), text, headers: { "X-Entity-Ref-ID": o.ref + "-cle-manuelle" } });
     if (r.ok) sent0++;
@@ -1738,7 +1741,7 @@ async function handle(req: Request): Promise<Response> {
         }
         const { data: ls } = await db.from("downloads")
           .select("order_item_id, product_id, token, status, download_count, max_downloads, expires_at, created_at, last_download_at, products(name)")
-          .in("order_item_id", ids).eq("status", "active").order("created_at", { ascending: false });
+          .in("order_item_id", ids).in("status", ["active", "pending"]).order("created_at", { ascending: false }); // pending : vente manuelle, lien pas encore activé par l'admin
         for (const l of ls ?? []) {
           if (l.product_id && l.product_id !== prodOf[l.order_item_id]) {
             const arr = packLinks[l.order_item_id] ??= [];
@@ -1750,6 +1753,7 @@ async function handle(req: Request): Promise<Response> {
       // deno-lint-ignore no-explicit-any
       const linkState = (link: any) => {
         if (!link) return "none";
+        if (link.status === "pending") return "locked"; // visible, cliquable quand l'admin l'active
         const grace = link.last_download_at && Date.now() - new Date(link.last_download_at).getTime() < 30 * 60_000;
         return new Date(link.expires_at) < new Date() ? "expired" : link.download_count >= link.max_downloads && !grace ? "used" : "ready";
       };
@@ -1795,7 +1799,7 @@ async function handle(req: Request): Promise<Response> {
             let state = "none";
             // délai de grâce de 30 min après le premier clic (voir consume_download)
             const grace = link?.last_download_at && Date.now() - new Date(link.last_download_at).getTime() < 30 * 60_000;
-            if (link) state = new Date(link.expires_at) < new Date() ? "expired" : link.download_count >= link.max_downloads && !grace ? "used" : "ready";
+            if (link) state = link.status === "pending" ? "locked" : new Date(link.expires_at) < new Date() ? "expired" : link.download_count >= link.max_downloads && !grace ? "used" : "ready";
             download = { state, token: state === "ready" ? link.token : null }; // le nom n'est demandé qu'au moment de la clé
           }
           return {
