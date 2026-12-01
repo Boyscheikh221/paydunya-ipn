@@ -171,7 +171,7 @@ const BUILTIN_INSTALL_TPL: Tpl = {
 // deno-lint-ignore no-explicit-any
 type Item = any;
 // deno-lint-ignore no-explicit-any
-type Ctx = { o: any; items: Item[]; link: string; wa: string; install?: string };
+type Ctx = { o: any; items: Item[]; link: string; wa: string; install?: string; noButton?: boolean };
 
 // Compte (Office 365…) rangé dans le stock sous la forme « Identifiant : x | Mot de passe : y »
 const acctParts = (v: string) => { const m = String(v ?? "").match(/^Identifiant : (.+?) \| Mot de passe : (.+)$/); return m ? [m[1], m[2]] : null; };
@@ -220,7 +220,7 @@ function renderBody(body: string, c: Ctx) {
   let b = String(body ?? "");
   const hasKeys = c.items.some((i) => (i.license_keys ?? []).length);
   if (hasKeys && !b.includes("{cles}")) b += "\n\n{cles}";
-  if (!b.includes("{bouton}") && !b.includes("{lien_commande}")) b += "\n\n{bouton}";
+  if (!c.noButton && !b.includes("{bouton}") && !b.includes("{lien_commande}")) b += "\n\n{bouton}";
   if (c.install && !b.includes("{bouton_installation}") && !b.includes("{lien_installation}")) b += "\n\n{bouton_installation}";
   if (!c.install) b = b.replace(/\{bouton_installation\}/g, "");
   if (!b.includes("{bouton_whatsapp}")) b += "\n\n{bouton_whatsapp}"; // toujours un bouton d'assistance
@@ -1599,6 +1599,81 @@ Deno.serve(async (req) => {
         return json({ ok: true, source_disabled: !!masterOff, email: r.ok ? { sent: true } : { sent: false, reason: r.reason } });
       }
 
+      case "legacy_key_stock": { // 🔁 client d'avant le site : clés neuves disponibles pour un produit (stock propre ou commun)
+        const { data: pr } = await db.from("products").select("id, key_source_id").eq("id", str(body.product_id, 40)).maybeSingle();
+        if (!pr) return json({ error: "produit_introuvable" }, 404);
+        const src = pr.key_source_id ?? pr.id;
+        const [{ count: single }, { count: multi }] = await Promise.all([
+          db.from("license_keys").select("id", { count: "exact", head: true }).eq("product_id", src).eq("status", "available").eq("reusable", false),
+          db.from("license_keys").select("id", { count: "exact", head: true }).eq("product_id", src).eq("status", "available").eq("reusable", true).is("source_key_id", null),
+        ]);
+        return json({ single: single ?? 0, reusable: multi ?? 0 });
+      }
+
+      case "legacy_key_send": { // 🔁 client d'avant le site (pas de commande sur le site) : nouvelle clé du stock ou collée, email au client
+        const email = str(body.email, 200).toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "email_invalide" }, 400);
+        const { data: pr } = await db.from("products").select("id, name, delivery_type, key_source_id").eq("id", str(body.product_id, 40)).maybeSingle();
+        if (!pr) return json({ error: "produit_introuvable" }, 404);
+        if (!STOCK_TYPES.includes(pr.delivery_type)) return json({ error: "produit_sans_stock" }, 400);
+        const src = pr.key_source_id ?? pr.id;
+        const name = str(body.name, 120);
+        const reason = str(body.reason, 300) || null;
+        const oldKey = str(body.old_key, 500) || null;
+        const mode = body.mode === "paste" ? "paste" : "stock";
+        const now = new Date().toISOString();
+        const tag = ("Client d'avant le site : " + email + (reason ? " · " + reason : "")).slice(0, 300);
+        let kv = "";
+        if (mode === "paste") {
+          kv = String(body.text ?? "").split(/[\r\n]+/).map((l) => l.trim()).find((l) => l.length >= 3 && l.length <= 500) ?? "";
+          if (!kv) return json({ error: "aucune_cle" }, 400);
+          if (oldKey && kv === oldKey) return json({ error: "meme_cle" }, 400);
+          const { data: have } = await db.from("license_keys").select("id").in("product_id", [pr.id, src]).eq("key_value", kv).limit(1);
+          if ((have ?? []).length) return json({ error: "cle_deja_en_stock" }, 400);
+          const { error: ei } = await db.from("license_keys").insert({ product_id: pr.id, key_value: kv, status: "sent", reusable: false, max_uses: null, sent_at: now,
+            note: ((str(body.note, 500) ? str(body.note, 500) + " · " : "") + tag).slice(0, 500) });
+          if (ei) return json({ error: ei.message }, 500);
+        } else {
+          // d'abord une clé à usage unique, sinon une clé multi-postes (une utilisation de plus)
+          const { data: one } = await db.from("license_keys").select("id, key_value, note").eq("product_id", src).eq("status", "available").eq("reusable", false)
+            .order("added_at").order("id").limit(1).maybeSingle();
+          if (one) {
+            const { data: upd } = await db.from("license_keys").update({ status: "sent", sent_at: now, product_id: pr.id, note: ((one.note ? one.note + " · " : "") + tag).slice(0, 500) })
+              .eq("id", one.id).eq("status", "available").select("key_value");
+            if (!upd?.length) return json({ error: "reessayer" }, 409);
+            kv = upd[0].key_value;
+          } else {
+            const { data: ms } = await db.from("license_keys").select("id, key_value, max_uses, note").eq("product_id", src).eq("status", "available").eq("reusable", true).is("source_key_id", null)
+              .neq("key_value", oldKey ?? "").order("added_at").limit(20);
+            const m = (ms ?? []).sort((a, b) => Number(a.max_uses === null) - Number(b.max_uses === null))[0];
+            if (!m) return json({ error: "out_of_stock" }, 400);
+            const { count: used } = await db.from("license_keys").select("id", { count: "exact", head: true }).eq("source_key_id", m.id);
+            const { error: ec } = await db.from("license_keys").insert({ product_id: pr.id, key_value: m.key_value, status: "sent", reusable: true, source_key_id: m.id, sent_at: now, note: tag });
+            if (ec) return json({ error: ec.message }, 500);
+            await db.from("license_keys").update(m.max_uses !== null && (used ?? 0) + 1 >= m.max_uses ? { status: "sent", sent_at: now } : { sent_at: now }).eq("id", m.id);
+            kv = m.key_value;
+          }
+        }
+        // l'ancienne clé, si elle est dans le stock (multi-postes encore disponible) : arrêtée, elle ne marche plus
+        if (oldKey) await db.from("license_keys").update({ status: "disabled" }).eq("key_value", oldKey).eq("status", "available").in("product_id", [pr.id, src]);
+        let r: { ok: boolean; reason?: string } = { ok: false, reason: "non_demande" };
+        if (body.send_email !== false) {
+          const acct = pr.delivery_type === "stock";
+          const intro = str(body.message, 2000) || DEFAULT_REPLACE_MSG.replace(" Elle s'affiche aussi sur votre page de commande.", "");
+          const tpl: Tpl = { id: null, subject: (acct ? "Vos nouveaux identifiants" : "Votre nouvelle clé d'activation") + " — {produit}",
+            body: "Bonjour {prenom},\n\n" + intro.replace(/\r/g, "").trim() + "\n\n{cles}" };
+          const { site, wa } = siteCtx();
+          const mail = renderEmail(tpl, { o: { ref: "", customer_name: name, email }, link: site, wa, noButton: true,
+            items: [{ product_name: pr.name, delivery_type: acct ? "stock" : "key", quantity: 1, status: "delivered", license_keys: [{ key_value: kv }] }] });
+          r = await resendSend(email, mail);
+        }
+        try {
+          await db.from("key_replacements").insert({ product_id: pr.id, old_key_value: oldKey, new_key_value: kv, source: mode, reason, emailed: r.ok, customer_email: email, customer_name: name || null });
+        } catch (_) { /* SQL 77 pas encore passé */ }
+        await logEvent("info", "admin", "Nouvelle clé envoyée à un client d'avant le site", { client: email, produit: pr.name, source: mode === "paste" ? "collée" : "stock", raison: reason });
+        return json({ ok: true, key: kv, email: r.ok ? { sent: true } : { sent: false, reason: r.reason } });
+      }
+
       case "item_release_component": { // pack : libérer la clé d'UN produit du pack (décision de l'admin), email avec cette clé seulement
         const { data: it } = await db.from("order_items")
           .select("id, order_id, product_id, product_name, delivery_type, quantity, status, created_at, orders(id, ref, public_token, invoice_no, customer_name, email, amount_fcfa, status)")
@@ -2174,9 +2249,12 @@ Deno.serve(async (req) => {
           if (first < c.first) c.first = first;
           c.legacy = { category: l.category, label: l.category_label, product: l.product, device: l.device, activation: l.activation,
             first: l.first_contact, last: l.last_contact, exchanges: l.exchanges, replies: l.client_replies, links: l.links_sent, keys: l.keys_sent,
-            paid: l.paid, email_valid: l.email_valid, notes: l.notes };
+            paid: l.paid, email_valid: l.email_valid, notes: l.notes, replacements: [] as unknown[] };
           if (msgOnly[k]) { c.messages = (c.messages ?? 0) + msgOnly[k]; delete msgOnly[k]; }
         }
+        // 🔁 clés envoyées aux clients d'avant le site (SQL 77) ; sans la table, la liste s'affiche quand même
+        const { data: lrp } = await db.from("key_replacements").select("customer_email, old_key_value, new_key_value, source, reason, emailed, created_at, products(name)").not("customer_email", "is", null).order("created_at").limit(5000);
+        for (const r of lrp ?? []) { const c = by.get(String(r.customer_email)); if (c?.legacy) c.legacy.replacements.push(r); }
         // consentement aux offres par email
         const { data: mk } = await db.from("marketing_contacts").select("email, optin, optin_at, unsub_at").limit(50000);
         const mkBy = Object.fromEntries((mk ?? []).map((m) => [m.email, m]));
