@@ -2359,8 +2359,8 @@ function keyReplaceDialog(o, i, k, prod, stock) {
     const fs = el("fieldset", null, "kr-src"); fs.append(el("legend", "D'où vient la nouvelle clé ?"));
     const nStock = stock ? stock.single + stock.reusable : null;
     const opt = (val, title, sub) => { const l = el("label", null, "kr-opt"), r = Object.assign(el("input"), { type: "radio", name: "krSrc", value: val }); const t = el("span"); t.append(el("b", title), el("span", sub, "small")); l.append(r, t); fs.append(l); return r; };
-    const rStock = opt("stock", "Prendre une clé du stock", nStock === null ? "Stock inconnu" : nStock ? (stock.single ? stock.single + " clé(s) neuve(s) disponible(s)" : "") + (stock.single && stock.reusable ? " · " : "") + (stock.reusable ? stock.reusable + " clé(s) multi-postes" : "") : "Stock vide : collez une clé achetée chez le fournisseur");
-    const rPaste = opt("paste", "Coller une clé achetée chez le fournisseur", "Elle part tout de suite chez ce client");
+    const rStock = opt("stock", "Prendre une clé du stock", nStock === null ? "Stock inconnu" : nStock ? (stock.single ? stock.single + " clé(s) neuve(s) disponible(s)" : "") + (stock.single && stock.reusable ? " · " : "") + (stock.reusable ? stock.reusable + " clé(s) multi-postes" : "") : "Stock vide : saisissez la clé vous-même");
+    const rPaste = opt("paste", "Saisir la clé moi-même", "Tapée ou collée (achetée chez le fournisseur ou autre) : le stock n'est pas touché");
     if (nStock === 0) { rStock.disabled = true; rPaste.checked = true; } else rStock.checked = true;
     const pasteBox = el("div");
     const srcs = prod?.sources || [];
@@ -2399,7 +2399,7 @@ function keyReplaceDialog(o, i, k, prod, stock) {
     const close = (v) => { wrap.remove(); removeEventListener("keydown", kd, true); try { prev && prev.focus && prev.focus(); } catch (_) {} done(v); };
     ok.addEventListener("click", () => {
       const paste = rPaste.checked, kv = key.value.trim();
-      if (paste && kv.length < 3) { err.textContent = "Collez la nouvelle clé reçue du fournisseur."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      if (paste && kv.length < 3) { err.textContent = "Tapez ou collez la nouvelle clé."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
       if (paste && kv === k.key_value) { err.textContent = "C'est la même clé que l'ancienne : collez une autre clé."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
       close({ mode: paste ? "paste" : "stock", text: kv, note: note.value.trim(), reason: why.value.trim(), send_email: mail.checked, message: msg.value.trim() });
     });
@@ -2419,7 +2419,7 @@ async function keyReplace(o, i, k, reload) {
     const r = await api({ action: "item_key_replace", id: i.id, key_id: k.id, ...v });
     toast("Nouvelle clé enregistrée ✔ " + (r.email?.sent ? "Email envoyé à " + o.email : v.send_email ? "⚠️ L'email n'est pas parti : utilisez « ✉ Renvoyer l'email »" : "Aucun email envoyé") + (r.source_disabled ? " · l'ancienne clé multi-postes est retirée du stock" : ""));
     reload();
-  } catch (e) { toast(e.message === "out_of_stock" ? "Plus de clé neuve dans le stock : choisissez « Coller une clé achetée chez le fournisseur »." : errMsg(e)); }
+  } catch (e) { toast(e.message === "out_of_stock" ? "Plus de clé neuve dans le stock : choisissez « Saisir la clé moi-même »." : errMsg(e)); }
 }
 // 🔁 client d'avant le site (pas de commande) : choisir le produit, puis clé du stock ou collée, email au client
 function legacyGuess(text) {
@@ -2446,7 +2446,7 @@ function legacyKeyDialog(c) {
     const fs = el("fieldset", null, "kr-src"); fs.append(el("legend", "D'où vient la nouvelle clé ?"));
     const opt = (val, title, sub) => { const lb = el("label", null, "kr-opt"), r = Object.assign(el("input"), { type: "radio", name: "lkSrc", value: val }); const t = el("span"), s2 = el("span", sub, "small"); t.append(el("b", title), s2); lb.append(r, t); fs.append(lb); return [r, s2]; };
     const [rStock, stockInfo] = opt("stock", "Prendre une clé du stock", "Choisissez d'abord le produit");
-    const [rPaste] = opt("paste", "Coller une clé achetée chez le fournisseur", "Elle part tout de suite chez ce client");
+    const [rPaste] = opt("paste", "Saisir la clé moi-même", "Tapée ou collée (achetée chez le fournisseur ou autre) : le stock n'est pas touché");
     rStock.checked = true;
     const pasteBox = el("div"), srcBox = el("div");
     const note = Object.assign(el("input"), { id: "lkNote", maxLength: 500, placeholder: "lien de la page d'achat chez le fournisseur, ou son nom" });
@@ -2484,7 +2484,7 @@ function legacyKeyDialog(c) {
       try {
         const st = await api({ action: "legacy_key_stock", product_id: p.id });
         const n = st.single + st.reusable;
-        stockInfo.textContent = n ? (st.single ? st.single + " clé(s) neuve(s) disponible(s)" : "") + (st.single && st.reusable ? " · " : "") + (st.reusable ? st.reusable + " clé(s) multi-postes" : "") : "Stock vide : collez une clé achetée chez le fournisseur";
+        stockInfo.textContent = n ? (st.single ? st.single + " clé(s) neuve(s) disponible(s)" : "") + (st.single && st.reusable ? " · " : "") + (st.reusable ? st.reusable + " clé(s) multi-postes" : "") : "Stock vide : saisissez la clé vous-même";
         rStock.disabled = !n; if (!n) rPaste.checked = true; else rStock.checked = true;
       } catch (_) { stockInfo.textContent = "Stock inconnu"; }
       sync();
@@ -2496,7 +2496,7 @@ function legacyKeyDialog(c) {
     ok.addEventListener("click", () => {
       if (!sel.value) { err.textContent = "Choisissez le produit."; sel.setAttribute("aria-invalid", "true"); sel.focus(); return; }
       const paste = rPaste.checked, kv = key.value.trim();
-      if (paste && kv.length < 3) { err.textContent = "Collez la nouvelle clé reçue du fournisseur."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      if (paste && kv.length < 3) { err.textContent = "Tapez ou collez la nouvelle clé."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
       if (paste && kv === old.value.trim()) { err.textContent = "C'est la même clé que l'ancienne : collez une autre clé."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
       close({ product_id: sel.value, old_key: old.value.trim(), mode: paste ? "paste" : "stock", text: kv, note: note.value.trim(), reason: why.value.trim(), send_email: mail.checked, message: msg.value.trim() });
     });
@@ -2513,7 +2513,7 @@ async function legacyKey(c) {
     const r = await api({ action: "legacy_key_send", email: c.email, name: c.name || "", ...v });
     toast("Nouvelle clé envoyée ✔ " + (r.email?.sent ? "Email envoyé à " + c.email : v.send_email ? "⚠️ L'email n'est pas parti : vérifiez l'adresse" : "Aucun email envoyé"));
     loadClients();
-  } catch (e) { toast(e.message === "out_of_stock" ? "Plus de clé dans le stock : choisissez « Coller une clé achetée chez le fournisseur »." : errMsg(e)); }
+  } catch (e) { toast(e.message === "out_of_stock" ? "Plus de clé dans le stock : choisissez « Saisir la clé moi-même »." : errMsg(e)); }
 }
 async function keyPaste(o, i, prod, reload) {
   const v = await keyPasteDialog(o, i, prod); if (!v) return;
