@@ -2054,6 +2054,20 @@ async function loadOrders() {
     if (o.invoice_no && o.status !== "cancelled") acts.append(btn("✉ Envoyer la facture", "grey", async () => {
       if (await uiConfirm("Envoyer la facture " + o.invoice_no + " à " + o.email + " ?")) await run({ action: "order_invoice_send", id: o.id }, "Facture envoyée à " + o.email + " ✔", reload)();
     }));
+    // 💰 vente manuelle : prix vendu modifiable après coup (stats + facture en ligne, aucun email)
+    if (o.source === "admin" && o.status !== "cancelled") acts.append(btn("💰 Modifier le prix", "grey", async () => {
+      const its = items.filter((i) => i.status !== "cancelled"), prices = {};
+      for (const i of its) {
+        const v = await uiPrompt("Prix vendu (FCFA, par unité) pour :\n" + i.product_name + (i.quantity > 1 ? " (× " + i.quantity + ")" : "") + (o.fees_fcfa ? "\n\nLes frais de transaction (" + fcfa(o.fees_fcfa) + ") restent à part." : ""), String(i.unit_price ?? 0));
+        if (v === null) return;
+        const n = Number(String(v).replace(/[^\d]/g, ""));
+        if (!Number.isFinite(n) || String(v).trim() === "") { toast("Prix invalide"); return; }
+        prices[i.id] = n;
+      }
+      const total = its.reduce((t, i) => t + prices[i.id] * i.quantity, 0) + (o.fees_fcfa || 0) + (o.shipping_fee_fcfa || 0);
+      if (!await uiConfirm("Nouveau total de " + o.ref + " : " + fcfa(total) + " ?\nLes stats et la facture en ligne sont mises à jour. Aucun email n'est envoyé au client (« ✉ Envoyer la facture » si vous voulez la lui renvoyer).")) return;
+      await run({ action: "order_set_prices", id: o.id, prices }, "Prix mis à jour ✔", reload)();
+    }));
     acts.append(btn("✏️ Client", "grey", async () => {
       const name = await uiPrompt("Nom du client (affiché sur la facture) :", o.customer_name || ""); if (name === null) return;
       const company = await uiPrompt("Société (facultatif) :", o.billing_company || ""); if (company === null) return;

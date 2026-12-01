@@ -1439,6 +1439,28 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      case "order_set_prices": { // 💰 vente manuelle : corriger le prix vendu après coup (stats + facture en ligne ; rien n'est envoyé)
+        const { data: o } = await db.from("orders").select("id, ref, source, status, fees_fcfa, shipping_fee_fcfa, order_items(id, quantity, status, unit_price)").eq("id", str(body.id, 40)).maybeSingle();
+        if (!o) return json({ error: "commande_introuvable" }, 404);
+        if (o.source !== "admin") return json({ error: "pas_une_vente_manuelle" }, 400);
+        if (o.status === "cancelled") return json({ error: "commande_annulee" }, 400);
+        const prices = (body.prices && typeof body.prices === "object") ? body.prices as Record<string, unknown> : {};
+        // deno-lint-ignore no-explicit-any
+        const its = ((o.order_items ?? []) as any[]).filter((i) => i.status !== "cancelled");
+        let total = 0;
+        for (const it of its) {
+          const v = prices[it.id];
+          const up = v != null && v !== "" && Number.isFinite(Number(v)) ? clamp(Math.round(Number(v)), 0, 100_000_000) : it.unit_price;
+          if (up !== it.unit_price) { const { error } = await db.from("order_items").update({ unit_price: up }).eq("id", it.id); if (error) return json({ error: error.message }, 500); }
+          total += up * it.quantity;
+        }
+        const amount = total + (o.fees_fcfa ?? 0) + (o.shipping_fee_fcfa ?? 0);
+        const { error } = await db.from("orders").update({ amount_fcfa: amount }).eq("id", o.id);
+        if (error) return json({ error: error.message }, 500);
+        await logEvent("info", "admin", "Prix de la vente manuelle modifié : " + fcfaTxt(amount), null, o.ref);
+        return json({ ok: true, amount_fcfa: amount });
+      }
+
       case "order_cancel": { // n'importe quel état ; restock = remettre les clés envoyées dans le stock
         const { data, error } = await db.rpc("cancel_order", { p_order_id: str(body.id, 40), p_restock: body.restock === true });
         if (error) return json({ error: error.message }, 500);
