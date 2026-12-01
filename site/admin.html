@@ -1959,7 +1959,7 @@ async function loadOrders() {
       }
       // produit d'exception : lien du logiciel et/ou clé envoyés à la main
       const exP = products.find((x) => x.id === i.product_id);
-      if (exP && exP.manual_key && !isPack(exP) && i.status === "awaiting_install") box.append(el("br"), el("span", "🔑 Clé à envoyer par vous (le client attend)", "small"));
+      if (exP && (exP.manual_key || o.source === "admin") && !isPack(exP) && i.status === "awaiting_install") box.append(el("br"), el("span", "🔑 Clé à envoyer par vous (le client attend)", "small"));
       // liens fournisseurs du produit (privés, admin seulement) : où aller chercher la clé
       const srcList = i.status === "cancelled" || o.status === "cancelled" ? [] : (exP?.sources || []);
       if (srcList.length) {

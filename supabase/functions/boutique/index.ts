@@ -312,7 +312,7 @@ async function sendDeliveryEmail(orderId: string, force = false, templateId?: st
 async function sendInstallEmail(orderId: string, force = false): Promise<{ sent: boolean; count?: number; reason?: string }> {
   if (!(Deno.env.get("RESEND_API_KEY") ?? "").trim()) return { sent: false, reason: "resend_non_configure" };
   const { data: o } = await db.from("orders")
-    .select("id, ref, public_token, invoice_no, customer_name, email, amount_fcfa, status, order_items(id, product_name, delivery_type, quantity, status, created_at, install_emailed_at, products(install_template_id, manual_key, manual_link, installer_path))")
+    .select("id, ref, public_token, invoice_no, customer_name, email, amount_fcfa, status, source, order_items(id, product_name, delivery_type, quantity, status, created_at, install_emailed_at, products(install_template_id, manual_key, manual_link, installer_path))")
     .eq("id", orderId).maybeSingle();
   if (!o || !o.email) return { sent: false, reason: "commande_introuvable" };
   let items: Item[] = ((o.order_items ?? []) as Item[]).filter((i) => i.status === "awaiting_install" && (force || !i.install_emailed_at));
@@ -329,7 +329,7 @@ async function sendInstallEmail(orderId: string, force = false): Promise<{ sent:
   const link0 = site0 + "/commande.html?o=" + encodeURIComponent(o.public_token);
   // clé envoyée à la main : pas de bouton « J'ai fini l'installation », on annonce que la clé arrive
   // deno-lint-ignore no-explicit-any
-  const manualKey = items.filter((i) => (i as any).products?.manual_key);
+  const manualKey = items.filter((i) => (i as any).products?.manual_key || (o as any).source === "admin"); // vente manuelle : clé toujours envoyée par l'admin
   let sent0 = 0;
   if (manualKey.length) {
     // deno-lint-ignore no-explicit-any
@@ -1586,11 +1586,11 @@ async function handle(req: Request): Promise<Response> {
     case "claim": {
       const token = str(body.o, 64), itemId = str(body.i, 40);
       if (!token || !itemId) return json({ error: "not_found" }, 404);
-      const { data: o } = await db.from("orders").select("id").eq("public_token", token).maybeSingle();
+      const { data: o } = await db.from("orders").select("id, source").eq("public_token", token).maybeSingle();
       if (!o) return json({ error: "not_found" }, 404);
       const { data: pre } = await db.from("order_items").select("id, products(manual_key)").eq("id", itemId).eq("order_id", o.id).maybeSingle();
       // deno-lint-ignore no-explicit-any
-      if ((pre as any)?.products?.manual_key) return json({ error: "cle_envoyee_par_equipe" }, 400); // produit d'exception : c'est l'admin qui envoie la clé
+      if ((pre as any)?.products?.manual_key || (o as any).source === "admin") return json({ error: "cle_envoyee_par_equipe" }, 400); // produit d'exception : c'est l'admin qui envoie la clé
       const { data: it } = await db.from("order_items").update({ claim_requested_at: new Date().toISOString() })
         .eq("id", itemId).eq("order_id", o.id).eq("status", "awaiting_install").is("claim_requested_at", null).select("id");
       if (!it?.length) return json({ error: "deja_demande" }, 400);
@@ -1705,7 +1705,7 @@ async function handle(req: Request): Promise<Response> {
       const token = str(body.o, 64);
       if (!token) return json({ error: "not_found" }, 404);
       const { data: o } = await db.from("orders")
-        .select("id, ref, invoice_no, status, amount_fcfa, points_used, payment_method, payment_ref, paydunya_token, key_locked, customer_name, email, phone, created_at, delivered_at, shipping_method, shipping_fee_fcfa, shipping_address, shipping_zone, ship_started_at, ship_note, ship_done_at, order_items(id, product_id, product_name, delivery_type, unit_price, quantity, status, created_at, claim_requested_at, manual_link_url, products(slug, image_url, installer_path, manual_key, manual_link))")
+        .select("id, ref, invoice_no, status, amount_fcfa, points_used, payment_method, payment_ref, paydunya_token, key_locked, source, customer_name, email, phone, created_at, delivered_at, shipping_method, shipping_fee_fcfa, shipping_address, shipping_zone, ship_started_at, ship_note, ship_done_at, order_items(id, product_id, product_name, delivery_type, unit_price, quantity, status, created_at, claim_requested_at, manual_link_url, products(slug, image_url, installer_path, manual_key, manual_link))")
         .eq("public_token", token).maybeSingle();
       if (!o) return json({ error: "not_found" }, 404);
       const paid = ["paid", "processing", "installing", "delivered"].includes(o.status);
@@ -1811,8 +1811,8 @@ async function handle(req: Request): Promise<Response> {
             keys_hidden: (i.status === "delivered" || i.status === "awaiting_install") && needName && (keysByItem[i.id] ?? []).length > 0, download,
             id: i.id,
             // produit d'exception : la clé est envoyée par l'admin (pas de bouton client) ; lien du logiciel envoyé à la main
-            can_claim: i.status === "awaiting_install" && !i.claim_requested_at && !i.products?.manual_key && !(i.products?.manual_link && !i.manual_link_url),
-            key_by_team: i.status === "awaiting_install" && !!i.products?.manual_key,
+            can_claim: i.status === "awaiting_install" && !i.claim_requested_at && !i.products?.manual_key && o.source !== "admin" && !(i.products?.manual_link && !i.manual_link_url),
+            key_by_team: i.status === "awaiting_install" && (!!i.products?.manual_key || o.source === "admin"),
             manual_link: paid && i.manual_link_url ? i.manual_link_url : null,
             link_by_team: paid && !!i.products?.manual_link && !i.manual_link_url && i.status !== "cancelled",
             claimed: !!i.claim_requested_at && i.status !== "delivered",

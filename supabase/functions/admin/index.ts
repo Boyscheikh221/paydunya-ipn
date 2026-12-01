@@ -378,7 +378,7 @@ async function sendDeliveryEmail(orderId: string, force = false, templateId?: st
 async function sendInstallEmail(orderId: string, force = false): Promise<{ sent: boolean; count?: number; reason?: string }> {
   if (!(Deno.env.get("RESEND_API_KEY") ?? "").trim()) return { sent: false, reason: "resend_non_configure" };
   const { data: o } = await db.from("orders")
-    .select("id, ref, public_token, invoice_no, customer_name, email, amount_fcfa, status, order_items(id, product_name, delivery_type, quantity, status, created_at, install_emailed_at, products(install_template_id, manual_key, manual_link, installer_path))")
+    .select("id, ref, public_token, invoice_no, customer_name, email, amount_fcfa, status, source, order_items(id, product_name, delivery_type, quantity, status, created_at, install_emailed_at, products(install_template_id, manual_key, manual_link, installer_path))")
     .eq("id", orderId).maybeSingle();
   if (!o || !o.email) return { sent: false, reason: "commande_introuvable" };
   let items: Item[] = ((o.order_items ?? []) as Item[]).filter((i) => i.status === "awaiting_install" && (force || !i.install_emailed_at));
@@ -395,7 +395,7 @@ async function sendInstallEmail(orderId: string, force = false): Promise<{ sent:
   const link0 = site0 + "/commande.html?o=" + encodeURIComponent(o.public_token);
   // clé envoyée à la main : pas de bouton « J'ai fini l'installation », on annonce que la clé arrive
   // deno-lint-ignore no-explicit-any
-  const manualKey = items.filter((i) => (i as any).products?.manual_key);
+  const manualKey = items.filter((i) => (i as any).products?.manual_key || (o as any).source === "admin"); // vente manuelle : clé toujours envoyée par l'admin
   let sent0 = 0;
   if (manualKey.length) {
     // deno-lint-ignore no-explicit-any
