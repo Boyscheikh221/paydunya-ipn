@@ -2036,8 +2036,10 @@ async function loadOrders() {
       }));
     }
     if (o.status === "pending") {
-      acts.append(btn(o.key_locked ? "🔓 Débloquer la clé (paiement reçu)" : "✔ Payé : livrer la commande", "green", async () => {
-        if (!await uiConfirm("Avez-vous bien reçu " + fcfa(o.amount_fcfa) + " de " + o.customer_name + " ?" + (o.key_locked ? "\nLa clé sera envoyée par email au client et affichée sur sa page." : ""))) return;
+      // vente manuelle enregistrée « pas encore payé » : le paiement ne libère rien, l'admin libère lien et clés un par un
+      const byHand = o.key_locked && o.source === "admin" && !items.some((i) => i.claim_requested_at);
+      acts.append(btn(byHand ? "✔ Paiement reçu (clés à libérer ensuite)" : o.key_locked ? "🔓 Débloquer la clé (paiement reçu)" : "✔ Payé : livrer la commande", "green", async () => {
+        if (!await uiConfirm("Avez-vous bien reçu " + fcfa(o.amount_fcfa) + " de " + o.customer_name + " ?" + (byHand ? "\nLa commande passe en « payée ». Le lien et les clés restent verrouillés : vous les libérez ensuite un par un dans cette commande." : o.key_locked ? "\nLa clé sera envoyée par email au client et affichée sur sa page." : ""))) return;
         await run({ action: "order_validate", id: o.id }, "Paiement validé, commande livrée ✔", reload)();
       }));
     }
@@ -2115,7 +2117,7 @@ async function loadOrders() {
         o.shipping_method ? shipInfo(o) : null),
       cItems,
       td(el("strong", fcfa(o.amount_fcfa)), el("br"), el("span", METHOD[o.payment_method] || o.payment_method || "—", "small"), el("br"), el("span", o.payment_ref || "", "small mono")),
-      td(tag(o.status), o.key_locked && o.status === "pending" ? el("div", "🔒 Clé verrouillée", "small") : null, o.emailed_at ? el("div", "✉ email envoyé " + dt(o.emailed_at), "small") : o.status === "pending" ? el("div", "✉ aucun email envoyé (en attente du paiement)", "small") : null, o.review_asked_at ? el("div", "⭐ avis demandé " + dt(o.review_asked_at), "small") : null, o.points_used ? el("div", "🎁 " + o.points_used + " points utilisés (− " + fcfa(o.points_discount_fcfa) + ")", "small") : null, o.note ? el("div", o.note, "small") : null),
+      td(tag(o.status), o.key_locked && o.status === "pending" ? el("div", "🔒 Clé verrouillée", "small") : null, o.emailed_at ? el("div", "✉ email envoyé " + dt(o.emailed_at), "small") : o.status === "pending" ? el("div", o.key_locked ? "✉ email « votre clé vous attend » envoyé (lien et clé 🔒)" : "✉ aucun email envoyé (en attente du paiement)", "small") : null, o.review_asked_at ? el("div", "⭐ avis demandé " + dt(o.review_asked_at), "small") : null, o.points_used ? el("div", "🎁 " + o.points_used + " points utilisés (− " + fcfa(o.points_discount_fcfa) + ")", "small") : null, o.note ? el("div", o.note, "small") : null),
       td(acts)));
   }
 }
@@ -2244,7 +2246,7 @@ function nMailInfo() {
   const packOrManual = saleLines().some((l) => { const p = products.find((x) => x.id === l.product_id); return p && (p.manual_key || isPack(p)); });
   $("nMailInfo").textContent = $("nDeliver").value === "yes"
     ? "✉ Email envoyé au client dès l'enregistrement : son lien de téléchargement et/ou sa clé." + (packOrManual ? " Pour un pack ou une clé envoyée à la main, vous libérez ensuite chaque clé dans la commande (un email par clé)." : "")
-    : "✉ Aucun email pour l'instant. Il partira quand vous cliquerez « ✔ Payé : livrer la commande » dans la liste des commandes.";
+    : "✉ Email envoyé au client dès l'enregistrement, avec le lien du logiciel 🔒 et la clé 🔒 (visibles sur sa page, pas encore utilisables). Ensuite, dans la liste des commandes, vous déverrouillez vous-même le lien puis chaque clé, quand vous le décidez.";
 }
 $("nDeliver").addEventListener("change", nMailInfo);
 $("nLines").addEventListener("change", nMailInfo);
@@ -2261,7 +2263,8 @@ $("nSave").addEventListener("click", async () => {
     const d = await api({ action: "order_create", items, name: $("nName").value, email: $("nEmail").value, phone: $("nPhone").value,
       amount_fcfa: items.reduce((n, i) => n + i.qty * i.unit_price, 0), fees_fcfa: $("nFees").value, payment_method: $("nMethod").value, payment_ref: $("nRef").value, channel: $("nChannel").value, deliver: $("nDeliver").value === "yes" });
     const em = d.email || {};
-    const mail = !d.result ? "Aucun email envoyé : il partira quand vous cliquerez « ✔ Payé : livrer la commande »."
+    const mail = !d.result ? (em.kind === "locked" ? (em.sent ? "✉ Email envoyé au client : lien 🔒 et clé 🔒. Déverrouillez-les dans la commande quand vous le décidez." : "⚠️ L'email n'a pas pu partir : vérifiez l'adresse du client.")
+      : "Aucun email pour l'instant (produit sans clé ni logiciel) : il partira quand vous cliquerez « ✔ Payé : livrer la commande ».")
       : em.sent ? (em.kind === "install" ? "✉ Email envoyé au client (lien de téléchargement)." : "✉ Email envoyé au client (clé et/ou lien).")
       : em.kind === "pack_or_manual" ? "Aucun email de clé pour l'instant : libérez chaque clé dans la commande."
       : "⚠️ Aucun email n'a pu partir : vérifiez l'adresse, puis « ✉ Envoyer l'email » dans la commande.";

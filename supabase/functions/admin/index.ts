@@ -582,7 +582,8 @@ async function postToFacebook(p: any): Promise<{ ok: boolean; reason?: string; i
 // Clé verrouillée : email « votre clé vous attend » (la clé n'y figure pas), bouton vers la page de commande
 // Clé verrouillée (pas encore payé) : liens de téléchargement à usage unique créés dès l'enregistrement,
 // pour que le client installe le logiciel en attendant. La livraison ne recrée pas un lien qui existe déjà.
-async function lockedDownloads(orderId: string): Promise<number> {
+// locked = true : lien créé 🔒 (visible sur la page de commande, pas cliquable) ; l'admin l'active avec « 🔓 Déverrouiller le lien »
+async function lockedDownloads(orderId: string, locked = false): Promise<number> {
   const { data: o } = await db.from("orders").select("id, ref, email, order_items(id, product_id, delivery_type)").eq("id", orderId).maybeSingle();
   if (!o) return 0;
   const rows: Record<string, unknown>[] = [];
@@ -598,7 +599,7 @@ async function lockedDownloads(orderId: string): Promise<number> {
       if (x.id === it.product_id && !["key_file", "file"].includes(it.delivery_type)) continue;
       const { count: had } = await db.from("downloads").select("token", { count: "exact", head: true }).eq("order_item_id", it.id).eq("product_id", x.id);
       if ((had ?? 0) > 0) continue; // lien déjà créé pour ce logiciel
-      rows.push({ token: newToken(), email: o.email, note: o.ref, status: "active", max_downloads: 1, expires_at: exp, activated_at: now, order_id: o.id, order_item_id: it.id, product_id: x.id });
+      rows.push({ token: newToken(), email: o.email, note: o.ref, status: locked ? "pending" : "active", max_downloads: 1, expires_at: exp, activated_at: locked ? null : now, order_id: o.id, order_item_id: it.id, product_id: x.id });
     }
   }
   if (!rows.length) return 0;
@@ -630,6 +631,8 @@ async function sendLockedEmail(orderId: string): Promise<{ sent: boolean; kind: 
   if (!o) return { sent: false, kind: "locked", reason: "not_found" };
   const { count: nDl } = await db.from("downloads").select("token", { count: "exact", head: true }).eq("order_id", orderId).eq("status", "active");
   const withDl = (nDl ?? 0) > 0;
+  const { count: nLk } = await db.from("downloads").select("token", { count: "exact", head: true }).eq("order_id", orderId).eq("status", "pending");
+  const lockedDl = !withDl && (nLk ?? 0) > 0; // lien 🔒 : visible sur la page, activé par l'équipe
   const { site, wa } = siteCtx();
   const link = site + "/commande.html?o=" + encodeURIComponent(o.public_token);
   const pay = "https://wa.me/" + wa + "?text=" + encodeURIComponent("Bonjour, je veux régler ma commande " + o.ref + " (" + fcfaTxt(o.amount_fcfa) + ").");
@@ -640,12 +643,14 @@ async function sendLockedEmail(orderId: string): Promise<{ sent: boolean; kind: 
     P(`<b>Pour la recevoir, réglez ${esc(fcfaTxt(o.amount_fcfa))} par Wave ou Orange Money.</b> Écrivez-nous sur WhatsApp (bouton vert ci-dessous) : nous vous donnons le numéro, puis nous confirmons votre paiement.`) +
     P("Dès que le paiement est confirmé, la clé s'affiche sur votre page de commande et vous la recevez aussi par email.") +
     (withDl ? P("<b>En attendant, vous pouvez déjà installer le logiciel</b> : le bouton ci-dessous ouvre votre page de commande, où se trouve le lien de téléchargement. " + LINK_TXT) : "") +
+    (lockedDl ? P("Le lien de téléchargement du logiciel est déjà sur votre page de commande 🔒 : notre équipe l'active très vite, et vous recevez un email dès qu'il est prêt.") : "") +
     `<p style="text-align:center;margin:22px 0"><a href="${esc(link)}" style="display:inline-block;background:${EM.O};color:#fff;font-weight:800;text-decoration:none;padding:14px 22px;border-radius:10px">${withDl ? "⬇ Télécharger le logiciel" : "Voir ma commande"}</a></p>` +
     `<p style="margin:18px 0 12px"><a href="${esc(pay)}" style="display:inline-block;background:#25D366;color:#fff;font-weight:800;text-decoration:none;padding:11px 18px;border-radius:10px">💬 Régler sur WhatsApp</a></p>`;
   const text = hello(o.customer_name) + "\n\nVotre clé de licence est prête et réservée pour vous :\n" + prods.join("\n") +
     "\n\nPour la recevoir, réglez " + fcfaTxt(o.amount_fcfa) + " par Wave ou Orange Money. Écrivez-nous sur WhatsApp : nous vous donnons le numéro, puis nous confirmons votre paiement.\n" +
     "Dès que le paiement est confirmé, la clé s'affiche sur votre page de commande et vous la recevez aussi par email.\n" +
     (withDl ? "\nEn attendant, vous pouvez déjà installer le logiciel depuis votre page de commande. " + LINK_TXT + "\n" : "") +
+    (lockedDl ? "\nLe lien de téléchargement du logiciel est déjà sur votre page de commande (verrouillé) : notre équipe l'active très vite, et vous recevez un email dès qu'il est prêt.\n" : "") +
     "\nVoir ma commande : " + link +
     "\nRégler sur WhatsApp : " + pay + footerText(o.ref, undefined, true);
   const r = await resendSend(o.email, { subject: "Votre clé vous attend — commande " + o.ref, html: wrapHtml(html, o.ref, undefined, true), text, headers: { "X-Entity-Ref-ID": o.ref } });
@@ -1229,7 +1234,15 @@ Deno.serve(async (req) => {
         if (c instanceof Response) return c;
         const result = body.deliver === true ? await deliver(c.o.id) : null;
         // l'admin doit savoir si un email est parti (et lequel)
-        let email: { sent: boolean; kind: string } = { sent: false, kind: "none" };
+        let email: { sent: boolean; kind: string; reason?: string } = { sent: false, kind: "none" };
+        const { data: dts } = result ? { data: [] } : await db.from("order_items").select("delivery_type").eq("order_id", c.o.id);
+        const digital = (dts ?? []).some((i) => ["key", "key_file", "file", "stock"].includes(i.delivery_type));
+        if (!result && digital) { // pas encore payé : email tout de suite, lien 🔒 et clé 🔒 (l'admin déverrouille chacun quand il le décide)
+          await db.from("orders").update({ key_locked: true }).eq("id", c.o.id);
+          await lockedDownloads(c.o.id, true);
+          email = body.send_email === false ? { sent: false, kind: "none" } : await sendLockedEmail(c.o.id);
+          if (!email.sent && email.kind === "locked") await logEvent("error", "email", "Email « clé verrouillée » non envoyé (vente manuelle)", { erreur: email.reason ?? "" }, c.o.ref);
+        }
         if (result) {
           const { data: o2 } = await db.from("orders").select("emailed_at, order_items(install_emailed_at, status)").eq("id", c.o.id).maybeSingle();
           // deno-lint-ignore no-explicit-any
