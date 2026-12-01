@@ -159,6 +159,9 @@ const BUILTIN_TPL: Tpl = {
   body: "Bonjour {prenom},\n\nMerci pour votre commande **{commande}** ({total}). Elle est prête !\n\n{produits}\n\n{cles}\n\n{bouton}\n\nGardez cet email : votre page de commande regroupe vos clés et vos téléchargements.\n\nBesoin d'aide pour installer ou activer ? Écrivez-nous sur WhatsApp.",
 };
 
+// 🔁 clé de remplacement : texte proposé (modifiable dans l'admin avant l'envoi)
+const DEFAULT_REPLACE_MSG = "Suite à votre message, voici votre **nouvelle clé d'activation** pour **{produit}**. Elle remplace l'ancienne, qui ne fonctionne plus.\n\nPour l'activer, saisissez-la à la place de l'ancienne clé dans votre logiciel. Elle s'affiche aussi sur votre page de commande.\n\nBesoin d'aide ? Répondez à cet email ou écrivez-nous sur WhatsApp : nous vous guidons.";
+
 const BUILTIN_INSTALL_TPL: Tpl = {
   id: null,
   subject: "Installez votre logiciel — commande {commande}",
@@ -1202,7 +1205,7 @@ Deno.serve(async (req) => {
       // ================= Commandes =================
       case "orders_list": {
         let q = db.from("orders")
-          .select("*, order_items(id, product_id, product_name, delivery_type, unit_price, quantity, status, created_at, claim_requested_at, manual_link_url, manual_link_sent_at, license_keys(key_value, note, added_at, product_id, products(name)), downloads(token, status, download_count, max_downloads, expires_at, created_at, product_id, products(name)))")
+          .select("*, order_items(id, product_id, product_name, delivery_type, unit_price, quantity, status, created_at, claim_requested_at, manual_link_url, manual_link_sent_at, license_keys(id, key_value, note, added_at, sent_at, product_id, source_key_id, products(name)), downloads(token, status, download_count, max_downloads, expires_at, created_at, product_id, products(name)))")
           .order("created_at", { ascending: false }).limit(300);
         if (body.status) q = q.eq("status", str(body.status, 20));
         const s = str(body.q, 80).replace(/[,()*]/g, " ").trim();
@@ -1213,7 +1216,12 @@ Deno.serve(async (req) => {
         for (const r of all ?? []) counts[r.status] = (counts[r.status] ?? 0) + 1;
         // clients marqués (⚠️ à surveiller / 🚫 bloqué)
         const { data: fl } = await db.from("customer_flags").select("email, level, reason").in("email", [...new Set((data ?? []).map((o) => String(o.email).toLowerCase()))]);
-        return json({ rows: data, counts, flags: Object.fromEntries((fl ?? []).map((f) => [f.email, { level: f.level, reason: f.reason }])) });
+        // 🔁 clés remplacées (SQL 77) : historique par article ; sans la table, la liste s'affiche quand même
+        const itemIds = (data ?? []).flatMap((o) => (o.order_items ?? []).map((i: { id: string }) => i.id));
+        const { data: rp } = itemIds.length ? await db.from("key_replacements").select("order_item_id, old_key_value, new_key_value, source, reason, emailed, created_at").in("order_item_id", itemIds).order("created_at") : { data: [] };
+        const repl: Record<string, unknown[]> = {};
+        for (const r of rp ?? []) (repl[r.order_item_id] ??= []).push(r);
+        return json({ rows: data, counts, replacements: repl, flags: Object.fromEntries((fl ?? []).map((f) => [f.email, { level: f.level, reason: f.reason }])) });
       }
 
       case "order_create": { // vente faite par WhatsApp / en direct (plusieurs articles possibles)
@@ -1505,6 +1513,90 @@ Deno.serve(async (req) => {
         if (ei) return json({ error: ei.message }, 500);
         if (it.status === "awaiting_install") await db.from("order_items").update({ claim_requested_at: new Date().toISOString() }).eq("id", it.id);
         return json({ added: keys.length, result: await deliver(it.order_id, true) });
+      }
+
+      case "item_key_stock": { // 🔁 combien de clés neuves sont disponibles pour remplacer cette clé (stock du produit, ou stock commun)
+        const { data: k } = await db.from("license_keys").select("product_id, source_key_id").eq("id", str(body.key_id, 40)).maybeSingle();
+        if (!k) return json({ error: "cle_introuvable" }, 404);
+        const { data: pr } = await db.from("products").select("key_source_id").eq("id", k.product_id).maybeSingle();
+        const src = pr?.key_source_id ?? k.product_id;
+        const [{ count: single }, { data: multi }] = await Promise.all([
+          db.from("license_keys").select("id", { count: "exact", head: true }).eq("product_id", src).eq("status", "available").eq("reusable", false),
+          db.from("license_keys").select("id").eq("product_id", src).eq("status", "available").eq("reusable", true).is("source_key_id", null).neq("id", k.source_key_id ?? "00000000-0000-0000-0000-000000000000"),
+        ]);
+        return json({ single: single ?? 0, reusable: (multi ?? []).length });
+      }
+
+      case "item_key_replace": { // 🔁 le client revient (ex. Office n'est plus activé après plusieurs mois) : nouvelle clé à la place de l'ancienne
+        const { data: it } = await db.from("order_items")
+          .select("id, order_id, product_id, product_name, delivery_type, quantity, status, orders(id, ref, public_token, invoice_no, customer_name, email, amount_fcfa, status)")
+          .eq("id", str(body.id, 40)).maybeSingle();
+        if (!it) return json({ error: "commande_introuvable" }, 404);
+        // deno-lint-ignore no-explicit-any
+        const ord = it.orders as any;
+        if (!ord || ord.status === "cancelled") return json({ error: "commande_annulee" }, 400);
+        if (ord.status === "pending") return json({ error: "paiement_non_valide" }, 400);
+        const { data: old } = await db.from("license_keys").select("id, product_id, key_value, note, source_key_id, products(name)")
+          .eq("id", str(body.key_id, 40)).eq("order_item_id", it.id).maybeSingle();
+        if (!old) return json({ error: "cle_introuvable" }, 404);
+        const reason = str(body.reason, 300) || null;
+        const mode = body.mode === "paste" ? "paste" : "stock";
+        const now = new Date().toISOString();
+        // l'ancienne clé était une copie d'une clé multi-postes encore « disponible » : on l'arrête aussi (elle ne marche plus pour personne)
+        let masterOff: string | null = null;
+        if (old.source_key_id) {
+          const { data: m } = await db.from("license_keys").update({ status: "disabled" }).eq("id", old.source_key_id).eq("status", "available").select("id");
+          if (m?.length) masterOff = m[0].id;
+        }
+        let newKey: { id: string; key_value: string } | null = null;
+        if (mode === "paste") {
+          const kv = String(body.text ?? "").split(/[\r\n]+/).map((l) => l.trim()).find((l) => l.length >= 3 && l.length <= 500);
+          if (!kv) return json({ error: "aucune_cle" }, 400);
+          if (kv === old.key_value) return json({ error: "meme_cle" }, 400);
+          const { data: pr } = await db.from("products").select("key_source_id").eq("id", old.product_id).maybeSingle();
+          const { data: have } = await db.from("license_keys").select("id").in("product_id", [old.product_id, pr?.key_source_id].filter(Boolean) as string[]).eq("key_value", kv).limit(1);
+          if ((have ?? []).length) return json({ error: "cle_deja_en_stock" }, 400);
+          const { data: ins, error: ei } = await db.from("license_keys").insert({ product_id: old.product_id, key_value: kv, status: "sent", reusable: false, max_uses: null,
+            order_item_id: it.id, sent_at: now, note: str(body.note, 500) || null }).select("id, key_value").single();
+          if (ei) return json({ error: ei.message }, 500);
+          newKey = ins;
+        } else {
+          // take_keys compte les clés de ce produit déjà sur l'article (l'ancienne y est encore) : +1 = une clé neuve
+          const { count: cur } = await db.from("license_keys").select("id", { count: "exact", head: true }).eq("order_item_id", it.id).eq("product_id", old.product_id);
+          const want = (cur ?? 1) + 1;
+          const { data: got, error: ek } = await db.rpc("take_keys", { p_item: it.id, p_product: old.product_id, p_qty: want });
+          if (ek || (got ?? 0) < want) {
+            if (masterOff) await db.from("license_keys").update({ status: "available" }).eq("id", masterOff);
+            return ek ? json({ error: ek.message }, 500) : json({ error: "out_of_stock" }, 400);
+          }
+          const { data: nk } = await db.from("license_keys").select("id, key_value").eq("order_item_id", it.id).eq("product_id", old.product_id).neq("id", old.id).order("sent_at", { ascending: false }).limit(1).maybeSingle();
+          newKey = nk;
+        }
+        if (!newKey) return json({ error: "cle_introuvable" }, 500);
+        // l'ancienne clé quitte la commande : désactivée, gardée pour l'historique (jamais renvoyée)
+        const oldNote = ((old.note ? old.note + " · " : "") + "Remplacée le " + now.slice(0, 10) + " (commande " + ord.ref + ")" + (reason ? " : " + reason : "")).slice(0, 500);
+        await db.from("license_keys").update({ status: "disabled", order_item_id: null, order_id: null, note: oldNote }).eq("id", old.id);
+        const sendMail = body.send_email !== false;
+        let r: { ok: boolean; reason?: string } = { ok: false, reason: "non_demande" };
+        if (sendMail) {
+          // deno-lint-ignore no-explicit-any
+          const pname = String((old as any).products?.name || it.product_name);
+          const acct = it.delivery_type === "stock";
+          const intro = str(body.message, 2000) || DEFAULT_REPLACE_MSG;
+          const tpl: Tpl = { id: null,
+            subject: (acct ? "Vos nouveaux identifiants" : "Votre nouvelle clé d'activation") + " — {produit}",
+            body: "Bonjour {prenom},\n\n" + intro.replace(/\r/g, "").trim() + "\n\n{cles}\n\n{bouton}" };
+          const { site, wa } = siteCtx();
+          const mail = renderEmail(tpl, { o: ord, link: site + "/commande.html?o=" + encodeURIComponent(ord.public_token), wa,
+            items: [{ product_name: pname, delivery_type: acct ? "stock" : "key", quantity: 1, status: "delivered", license_keys: [{ key_value: newKey.key_value }] }] });
+          r = await resendSend(ord.email, mail);
+        }
+        try {
+          await db.from("key_replacements").insert({ order_id: ord.id, order_item_id: it.id, product_id: old.product_id, old_key_id: old.id,
+            old_key_value: old.key_value, new_key_value: newKey.key_value, source: mode, reason, emailed: r.ok });
+        } catch (_) { /* SQL 77 pas encore passé : la clé est quand même remplacée */ }
+        await logEvent("info", "admin", "Clé remplacée", { commande: ord.ref, produit: it.product_name, source: mode === "paste" ? "collée" : "stock", raison: reason });
+        return json({ ok: true, source_disabled: !!masterOff, email: r.ok ? { sent: true } : { sent: false, reason: r.reason } });
       }
 
       case "item_release_component": { // pack : libérer la clé d'UN produit du pack (décision de l'admin), email avec cette clé seulement

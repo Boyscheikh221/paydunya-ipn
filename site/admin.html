@@ -187,6 +187,19 @@
   .kp-box label { display:block; font-weight:700; font-size:14px; margin:10px 0 4px; }
   .kp-box textarea, .kp-box input { width:100%; box-sizing:border-box; min-height:44px; }
   .kp-box textarea { font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .kp-box textarea.kr-msg { font-family:inherit; font-size:14px; line-height:1.5; }
+  .kr-old { background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:8px 12px; margin:10px 0 4px; }
+  .kr-old .mono { text-decoration:line-through; color:#991b1b; word-break:break-all; }
+  .kr-src { border:0; margin:12px 0 0; padding:0; }
+  .kr-src legend { font-weight:700; font-size:14px; margin-bottom:6px; padding:0; }
+  .kr-opt { display:flex; align-items:flex-start; gap:10px; min-height:44px; padding:10px 12px; border:1px solid #d6deeb; border-radius:10px; margin-bottom:8px; cursor:pointer; font-weight:400 !important; margin-top:0 !important; }
+  .kr-opt:has(input:checked) { border-color:var(--bleu, #1E4FB8); background:#eff5ff; }
+  .kr-opt input { width:20px !important; min-height:20px !important; margin:2px 0 0; flex:none; }
+  .kr-opt > span { display:flex; flex-direction:column; gap:2px; }
+  .kr-chk { display:flex !important; align-items:center; gap:10px; min-height:44px; font-weight:700; }
+  .kr-chk input { width:20px !important; min-height:20px !important; margin:0; }
+  .key-repl { margin-left:6px; padding:4px 10px; min-height:32px; font-size:12px; }
+  .repl-line { color:#9a3412; }
   .srclinks a:focus-visible, .srcrow button:focus-visible { outline:3px solid #7c3aed; outline-offset:2px; }
   .vh { position:absolute !important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   @media (max-width:640px) { .srcrow .srcf { grid-template-columns:1fr; } .srcrow .srcacts button, .srclinks a { min-height:44px; } }
@@ -1170,7 +1183,7 @@ const ERR = {
   fb_non_configure: "page Facebook pas encore connectée", fb_erreur: "Facebook a refusé la publication (voir le Journal)", deja_sur_facebook: "Déjà publié sur Facebook.",
   commande_deja_payee: "Commande déjà payée, impossible de l'annuler.", pas_de_facture: "Cette commande n'a pas de facture (pas encore payée, ou offerte).", deja_annulee: "Cette commande est déjà annulée.", cle_deja_envoyee: "Cette clé a déjà été envoyée.",
   not_delivered: "L'article n'est pas encore livré.", no_installer: "Ce produit n'a pas de fichier.", not_to_process: "Cet article n'est pas à traiter.",
-  produit_sans_stock: "Ce produit n'utilise pas de stock (type logiciel ou service).", fichier_obligatoire: "Choisissez ou envoyez le fichier du logiciel.", cle_deja_en_stock: "Cette clé est déjà dans le stock de ce produit.", aucune_cle: "Collez la clé reçue du fournisseur.", lien_source_invalide: "Chaque lien fournisseur doit commencer par https://",
+  produit_sans_stock: "Ce produit n'utilise pas de stock (type logiciel ou service).", fichier_obligatoire: "Choisissez ou envoyez le fichier du logiciel.", cle_deja_en_stock: "Cette clé est déjà dans le stock de ce produit.", meme_cle: "C'est la même clé que l'ancienne : collez une autre clé.", cle_introuvable: "Clé introuvable (la page n'est plus à jour : rechargez la liste).", aucune_cle: "Collez la clé reçue du fournisseur.", lien_source_invalide: "Chaque lien fournisseur doit commencer par https://",
   code_deja_utilise: "Ce nom est déjà utilisé, choisissez-en un autre.", nom_obligatoire: "Le nom est obligatoire.", panier_vide: "Ajoutez au moins un produit.", parent_invalide: "Une sous-catégorie doit être rangée dans une catégorie principale (un seul niveau).", email_deja_utilise: "Cet email est déjà celui d'un autre parrain.", deja_traite: "Ce versement a déjà été traité.", pas_en_installation: "Cet article n'attend plus l'installation.", rien_a_envoyer: "Rien à envoyer pour cette commande.", nom_invalide: "Nom du client trop court.", produit_introuvable: "Produit introuvable.",
 };
 
@@ -1916,7 +1929,7 @@ async function cancelOrder(o, items, reload) {
 
 async function loadOrders() {
   if (!products.length) await loadRefs();
-  const { rows, counts, flags = {} } = await api({ action: "orders_list", status: $("oStatus").value, q: $("oSearch").value });
+  const { rows, counts, flags = {}, replacements = {} } = await api({ action: "orders_list", status: $("oStatus").value, q: $("oSearch").value });
   if (counts) for (const op of $("oStatus").options) {
     op.dataset.l ??= op.textContent;
     const n = op.value ? counts[op.value] || 0 : Object.values(counts).reduce((a, b) => a + b, 0);
@@ -1933,7 +1946,10 @@ async function loadOrders() {
       const box = el("div", null, "item");
       box.append(el("strong", (i.quantity > 1 ? i.quantity + " × " : "") + i.product_name), " ", tag(i.status), el("br"), el("span", TYPES[i.delivery_type] + " · " + fcfa(i.unit_price * i.quantity), "small"));
       for (const k of i.license_keys || []) box.append(el("br"), k.products?.name && k.products.name !== i.product_name ? el("span", k.products.name + " : ", "small") : "", el("span", mask(k.key_value), "mono small"),
-        k.note || k.added_at ? el("span", " · saisie " + dt(k.added_at), "small") : "", k.note ? noteNode(k.note, " · 📝 ") : "");
+        k.note || k.added_at ? el("span", " · saisie " + dt(k.added_at), "small") : "", k.note ? noteNode(k.note, " · 📝 ") : "",
+        // 🔁 le client revient (ex. Office plus activé après des mois) : nouvelle clé à la place de celle-ci
+        k.id && !["pending", "cancelled"].includes(o.status) && i.status !== "cancelled" ? replaceKeyBtn(o, i, k, reload) : "");
+      for (const r of replacements[i.id] || []) box.append(el("br"), el("span", "🔁 Clé remplacée le " + dt(r.created_at) + (r.reason ? " (" + r.reason + ")" : "") + " · ancienne : " + mask(r.old_key_value) + (r.source === "paste" ? " · nouvelle collée" : " · nouvelle du stock") + (r.emailed ? " · ✉ envoyée" : " · pas d'email"), "small repl-line"));
       const ls = (i.downloads || []).sort((a, b) => b.created_at.localeCompare(a.created_at));
       if (ls[0]) box.append(el("br"), el("span", "Lien : ", "small"), tag(linkState(ls[0])));
       const acts = el("div", null, "acts"); acts.style.marginTop = "4px";
@@ -2320,6 +2336,90 @@ function keyPasteDialog(o, i, prod) {
     addEventListener("keydown", kd, true);
     setTimeout(() => key.focus(), 0);
   });
+}
+// 🔁 nouvelle clé pour une commande déjà livrée (le client revient : « Office n'est plus activé »…)
+function replaceKeyBtn(o, i, k, reload) {
+  const b = btn("🔁 Nouvelle clé", "grey key-repl", () => keyReplace(o, i, k, reload));
+  b.title = "Le client dit que cette clé ne marche plus : lui envoyer une nouvelle clé";
+  b.setAttribute("aria-label", "Envoyer une nouvelle clé à la place de " + mask(k.key_value));
+  return b;
+}
+function keyReplaceDialog(o, i, k, prod, stock) {
+  return new Promise((done) => {
+    const prev = document.activeElement, wrap = el("div", null, "dlg-wrap"), box = el("div", null, "dlg kp-box");
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "krT");
+    const pname = k.products?.name || i.product_name, acct = i.delivery_type === "stock";
+    const h = el("h3", "🔁 Nouvelle clé : " + pname); h.id = "krT"; h.style.margin = "0 0 4px";
+    const who = el("div", "Client : " + (o.customer_name || o.email) + " · commande " + o.ref + " du " + dt(o.created_at), "small");
+    const oldBox = el("div", null, "kr-old");
+    oldBox.append(el("div", "Ancienne " + (acct ? "connexion" : "clé") + (k.sent_at ? " (envoyée le " + dt(k.sent_at) + ")" : ""), "small"), el("div", mask(k.key_value), "mono small"));
+    const rl = el("label", "Raison"); rl.htmlFor = "krWhy";
+    const why = Object.assign(el("input"), { id: "krWhy", maxLength: 300, value: /office|365/i.test(pname) ? "Office n'est plus activé" : "La clé ne s'active plus" });
+    // d'où vient la nouvelle clé
+    const fs = el("fieldset", null, "kr-src"); fs.append(el("legend", "D'où vient la nouvelle clé ?"));
+    const nStock = stock ? stock.single + stock.reusable : null;
+    const opt = (val, title, sub) => { const l = el("label", null, "kr-opt"), r = Object.assign(el("input"), { type: "radio", name: "krSrc", value: val }); const t = el("span"); t.append(el("b", title), el("span", sub, "small")); l.append(r, t); fs.append(l); return r; };
+    const rStock = opt("stock", "Prendre une clé du stock", nStock === null ? "Stock inconnu" : nStock ? (stock.single ? stock.single + " clé(s) neuve(s) disponible(s)" : "") + (stock.single && stock.reusable ? " · " : "") + (stock.reusable ? stock.reusable + " clé(s) multi-postes" : "") : "Stock vide : collez une clé achetée chez le fournisseur");
+    const rPaste = opt("paste", "Coller une clé achetée chez le fournisseur", "Elle part tout de suite chez ce client");
+    if (nStock === 0) { rStock.disabled = true; rPaste.checked = true; } else rStock.checked = true;
+    const pasteBox = el("div");
+    const srcs = prod?.sources || [];
+    const note = Object.assign(el("input"), { id: "krNote", maxLength: 500, placeholder: "lien de la page d'achat chez le fournisseur, ou son nom" });
+    note.addEventListener("input", () => { note.dataset.auto = "0"; });
+    if (srcs.length) {
+      const ul = el("ul", null, "srcl");
+      srcs.forEach((x, n) => { const a = Object.assign(el("a", x.label || "Lien " + (n + 1)), { href: x.url, target: "_blank", rel: "noopener noreferrer" });
+        a.addEventListener("click", () => { if (!note.value.trim() || note.dataset.auto === "1") { note.value = (x.label ? x.label + " " : "") + x.url; note.dataset.auto = "1"; } });
+        const ic = el("span", "↗"); ic.setAttribute("aria-hidden", "true"); a.append(ic, el("span", " (nouvel onglet)", "vh"));
+        const li = el("li"); li.append(a); ul.append(li); });
+      const wl = el("div", null, "srclinks"); wl.append(el("span", "🔗 Où trouver la clé", "srct"), ul); pasteBox.append(wl);
+    }
+    const kl = el("label", acct ? "Nouveaux identifiants (Identifiant : … | Mot de passe : …)" : "Nouvelle clé"); kl.htmlFor = "krKey";
+    const key = el("textarea"); key.id = "krKey"; key.rows = 1; key.placeholder = acct ? "Identifiant : … | Mot de passe : …" : "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"; key.autocomplete = "off"; key.spellcheck = false;
+    const nl = el("label", "Origine de la clé (facultatif)"); nl.htmlFor = "krNote";
+    pasteBox.append(kl, key, nl, note);
+    // email au client
+    const ml = el("label", null, "kr-chk"), mail = Object.assign(el("input"), { type: "checkbox", checked: true, id: "krMail" });
+    ml.append(mail, el("span", "Envoyer la nouvelle clé au client par email"));
+    const msgL = el("label", "Message au client (la clé et le bouton « Ouvrir ma commande » sont ajoutés dessous)"); msgL.htmlFor = "krMsg";
+    const msg = el("textarea", null, "kr-msg"); msg.id = "krMsg"; msg.rows = 6;
+    msg.value = acct
+      ? "Suite à votre message, voici vos **nouveaux identifiants** pour **{produit}**. Ils remplacent les anciens, qui ne fonctionnent plus.\n\nConnectez-vous avec ces nouveaux identifiants. Ils s'affichent aussi sur votre page de commande.\n\nBesoin d'aide ? Répondez à cet email ou écrivez-nous sur WhatsApp : nous vous guidons."
+      : "Suite à votre message, voici votre **nouvelle clé d'activation** pour **{produit}**. Elle remplace l'ancienne, qui ne fonctionne plus.\n\nPour l'activer, saisissez-la à la place de l'ancienne clé dans votre logiciel. Elle s'affiche aussi sur votre page de commande.\n\nBesoin d'aide ? Répondez à cet email ou écrivez-nous sur WhatsApp : nous vous guidons.";
+    const msgBox = el("div"); msgBox.append(msgL, msg);
+    const info = el("div", "L'ancienne clé quitte la commande et passe « désactivée » : elle ne sera plus jamais envoyée à personne. Le client voit la nouvelle clé sur sa page de commande.", "small");
+    info.style.marginTop = "10px";
+    const err = el("div", "", "dlg-err"); err.setAttribute("role", "alert");
+    const bar = el("div", null, "dlg-bar"), no = el("button", "Annuler", "grey"), ok = el("button", "🔁 Envoyer la nouvelle clé", "green");
+    bar.append(no, ok);
+    box.append(h, who, oldBox, rl, why, fs, pasteBox, ml, msgBox, info, err, bar); wrap.append(box); document.body.append(wrap);
+    const sync = () => { pasteBox.classList.toggle("hidden", !rPaste.checked); msgBox.classList.toggle("hidden", !mail.checked); ok.textContent = mail.checked ? "🔁 Envoyer la nouvelle clé" : "🔁 Remplacer sans email"; err.textContent = ""; };
+    rStock.addEventListener("change", sync); rPaste.addEventListener("change", sync); mail.addEventListener("change", sync); sync();
+    key.addEventListener("input", () => { err.textContent = ""; key.removeAttribute("aria-invalid"); });
+    const close = (v) => { wrap.remove(); removeEventListener("keydown", kd, true); try { prev && prev.focus && prev.focus(); } catch (_) {} done(v); };
+    ok.addEventListener("click", () => {
+      const paste = rPaste.checked, kv = key.value.trim();
+      if (paste && kv.length < 3) { err.textContent = "Collez la nouvelle clé reçue du fournisseur."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      if (paste && kv === k.key_value) { err.textContent = "C'est la même clé que l'ancienne : collez une autre clé."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      close({ mode: paste ? "paste" : "stock", text: kv, note: note.value.trim(), reason: why.value.trim(), send_email: mail.checked, message: msg.value.trim() });
+    });
+    no.addEventListener("click", () => close(null));
+    wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(null); });
+    const kd = (e) => { if (e.key === "Escape") { e.preventDefault(); close(null); } };
+    addEventListener("keydown", kd, true);
+    setTimeout(() => (rPaste.checked ? key : why).focus(), 0);
+  });
+}
+async function keyReplace(o, i, k, reload) {
+  const prod = products.find((x) => x.id === k.product_id) || products.find((x) => x.id === i.product_id);
+  let stock = null;
+  try { stock = await api({ action: "item_key_stock", key_id: k.id }); } catch (_) { /* fenêtre quand même, stock inconnu */ }
+  const v = await keyReplaceDialog(o, i, k, prod, stock); if (!v) return;
+  try {
+    const r = await api({ action: "item_key_replace", id: i.id, key_id: k.id, ...v });
+    toast("Nouvelle clé enregistrée ✔ " + (r.email?.sent ? "Email envoyé à " + o.email : v.send_email ? "⚠️ L'email n'est pas parti : utilisez « ✉ Renvoyer l'email »" : "Aucun email envoyé") + (r.source_disabled ? " · l'ancienne clé multi-postes est retirée du stock" : ""));
+    reload();
+  } catch (e) { toast(e.message === "out_of_stock" ? "Plus de clé neuve dans le stock : choisissez « Coller une clé achetée chez le fournisseur »." : errMsg(e)); }
 }
 async function keyPaste(o, i, prod, reload) {
   const v = await keyPasteDialog(o, i, prod); if (!v) return;
