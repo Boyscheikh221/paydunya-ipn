@@ -895,6 +895,35 @@ function safeEqual(a: string, b: string): boolean {
   for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
   return diff === 0;
 }
+// Version « comme dans Gmail » de l'email (boutons, couleurs, logos). Gardée telle quelle : elle n'est
+// JAMAIS affichée directement, l'admin la nettoie et l'ouvre dans un cadre isolé (sans scripts, sans formulaires).
+// Les images intégrées à l'email (cid:) sont recopiées dedans (petites seulement), les pièces jointes ne sont pas gardées.
+function b64(u: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+// deno-lint-ignore no-explicit-any
+function inboundHtml(m: any): string | null {
+  let html = String(m.html ?? "");
+  if (!html.trim()) return null;
+  const MAX = 1_500_000;
+  let budget = 1_000_000;
+  // deno-lint-ignore no-explicit-any
+  for (const a of (m.attachments ?? []) as any[]) {
+    const cid = String(a.contentId ?? "").replace(/^<|>$/g, "").trim();
+    const type = String(a.mimeType ?? "").toLowerCase();
+    if (!cid || !/^image\/(png|jpe?g|gif|webp)$/.test(type) || !a.content) continue;
+    const u = a.content instanceof Uint8Array ? a.content : new Uint8Array(a.content);
+    if (u.byteLength > 300_000 || u.byteLength > budget) continue;
+    const ref = "cid:" + cid;
+    if (!html.includes(ref)) continue;
+    budget -= u.byteLength;
+    html = html.split(ref).join("data:" + type + ";base64," + b64(u));
+  }
+  if (html.length > MAX) html = String(m.html);
+  return html.length > MAX ? null : html;
+}
 async function inbound(req: Request): Promise<Response> {
   // Sécurité : seul le Worker Cloudflare connaît ce secret (settings.inbound_secret, fichier 40-securite.sql).
   // Sans lui, n'importe qui pourrait déposer de faux messages « de clients » dans l'admin.
@@ -922,6 +951,7 @@ async function inbound(req: Request): Promise<Response> {
   let text = String(m.text ?? "").trim();
   if (!text && m.html) text = String(m.html).replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, "").replace(/<br\s*\/?>|<\/p>|<\/div>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\n{3,}/g, "\n\n").trim();
   text = text.slice(0, 20000);
+  const html = inboundHtml(m);
   // deno-lint-ignore no-explicit-any
   const headers = (m.headers ?? []) as any[];
   const auto = headers.some((h) => (h.key === "auto-submitted" && !/^no$/i.test(String(h.value))) || h.key === "x-autoreply" || (h.key === "precedence" && /bulk|junk|auto_reply/i.test(String(h.value))));
@@ -938,12 +968,19 @@ async function inbound(req: Request): Promise<Response> {
     direction: "in", status: auto ? "read" : "new", customer_email: email, customer_name: name, customer_id: cust?.id ?? null,
     to_email: String(req.headers.get("x-envelope-to") ?? m.to?.[0]?.address ?? "").slice(0, 200) || null,
     subject: subject || null, body_text: text || "(message vide)",
+    ...(html ? { body_html: html } : {}),
     // deno-lint-ignore no-explicit-any
     attachments: (m.attachments ?? []).length ? (m.attachments as any[]).slice(0, 20).map((a) => ({ nom: String(a.filename ?? "fichier").slice(0, 120), taille: a.content?.byteLength ?? 0 })) : null,
     message_id: String(m.messageId ?? "").slice(0, 300) || null, in_reply_to: String(m.inReplyTo ?? "").slice(0, 300) || null,
     order_ref: orderRef, auto_reply: auto,
   };
-  const { error } = await db.from("inbox_messages").insert(row);
+  let { error } = await db.from("inbox_messages").insert(row);
+  // SQL 78 pas encore appliqué (colonne body_html absente) : on garde au moins le texte
+  if (error && /body_html/.test(String(error.message))) {
+    // deno-lint-ignore no-unused-vars
+    const { body_html, ...rest } = row as Record<string, unknown>;
+    ({ error } = await db.from("inbox_messages").insert(rest));
+  }
   if (error) {
     if (String(error.message).includes("duplicate")) return json({ ok: true, ignored: "doublon" });
     await logEvent("error", "messages", "Message de " + email + " non enregistré", { erreur: error.message }, orderRef);
