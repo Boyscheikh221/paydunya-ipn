@@ -1127,7 +1127,17 @@ Deno.serve(async (req) => {
         ]);
         await db.from("inbox_messages").update({ status: "read" }).eq("customer_email", email).eq("direction", "in").eq("status", "new");
         const { info } = await classifyContacts([email]);
-        return json({ messages: msgs ?? [], orders: orders ?? [], customer: cust ?? null, contact: info[email] ?? null });
+        // la version HTML (lourde) n'est envoyée qu'à la demande, message par message (inbox_html)
+        // deno-lint-ignore no-explicit-any
+        const light = (msgs ?? []).map(({ body_html, ...m }: any) => ({ ...m, has_html: !!body_html }));
+        return json({ messages: light, orders: orders ?? [], customer: cust ?? null, contact: info[email] ?? null });
+      }
+      case "inbox_html": { // version « comme dans Gmail » d'un email reçu (affichée dans un cadre isolé par l'admin)
+        const id = str(body.id, 60);
+        if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "id_invalide" }, 400);
+        const { data, error } = await db.from("inbox_messages").select("*").eq("id", id).maybeSingle();
+        if (error) return json({ error: error.message }, 500);
+        return json({ html: data?.body_html ?? null });
       }
       case "inbox_contact_set": { // marquer un contact à la main (Client / Ancien client / Partenaire / Visiteur), ou revenir au type automatique
         const email = str(body.email, 200).toLowerCase();

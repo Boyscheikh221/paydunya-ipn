@@ -130,12 +130,20 @@
   .mkind select { width:auto; }
   #mPartners textarea { font-family:ui-monospace,Consolas,monospace; font-size:13px; }
   .mhead { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:flex-start; margin-bottom:8px; }
-  .mmsgs { display:flex; flex-direction:column; gap:10px; margin:14px 0; max-height:55vh; overflow:auto; }
+  .mmsgs { display:flex; flex-direction:column; gap:10px; margin:14px 0; max-height:70vh; overflow:auto; }
   .mmsg { max-width:88%; border-radius:12px; padding:10px 12px; border:1px solid var(--ligne); }
   .mmsg.in { background:#fff; align-self:flex-start; }
   .mmsg.out { background:#eff5ff; border-color:#c7d7f5; align-self:flex-end; }
   .mmsg .msubj { font-weight:700; margin:2px 0 4px; }
   .mbody { white-space:pre-wrap; word-break:break-word; }
+  .mmsg.hashtml { max-width:100%; width:100%; }
+  .mviewbar { display:flex; gap:6px; flex-wrap:wrap; margin:4px 0 8px; }
+  .mviewbar button { padding:4px 10px; font-size:13px; }
+  .mviewbar button.on { background:var(--bleu, #1e4fa3); color:#fff; border-color:transparent; }
+  .mhtml { border:1px solid var(--ligne); border-radius:10px; overflow:hidden; background:#fff; }
+  .mframe { display:block; width:100%; height:320px; border:0; background:#fff; }
+  .mmsg.mbig { position:fixed; inset:12px; z-index:1000; max-width:none; width:auto; overflow:auto; box-shadow:0 10px 40px rgba(0,0,0,.35); }
+  body.mbig-open { overflow:hidden; }
   .btnlink { display:inline-block; background:#25d366; color:#fff; font-weight:700; padding:8px 12px; border-radius:8px; text-decoration:none; }
   .logdetail pre { margin:0; white-space:pre-wrap; word-break:break-word; font-size:12px; max-height:320px; overflow:auto; }
   .acts { display:flex; flex-wrap:wrap; gap:4px; }
@@ -1632,8 +1640,10 @@ async function openThread(email, opts = {}) {
     b.append(el("div", (m.direction === "out" ? "Vous" : (m.customer_name || m.customer_email)) + " · " + dt(m.created_at) + (m.auto_reply ? " · réponse automatique" : "") + (m.order_ref ? " · " + m.order_ref : ""), "small mmeta"));
     if (m.subject) b.append(el("div", m.subject, "msubj"));
     const [main, quote] = splitQuote(m.body_text || "");
-    b.append(el("div", main, "mbody"));
-    if (quote) { const q = el("details"); q.append(el("summary", "Message cité"), el("div", quote, "mbody small")); b.append(q); }
+    const txt = el("div", null, "mtxt");
+    txt.append(el("div", main, "mbody"));
+    if (quote) { const q = el("details"); q.append(el("summary", "Message cité"), el("div", quote, "mbody small")); txt.append(q); }
+    if (m.direction === "in" && m.has_html) mailView(b, m, txt); else b.append(txt);
     if (m.attachments && m.attachments.length) b.append(el("div", "📎 " + m.attachments.map((a) => a.nom).join(", ") + " (pièces jointes non conservées : demandez-les sur WhatsApp si besoin)", "small"));
     list.append(b);
   }
@@ -1654,6 +1664,73 @@ async function openThread(email, opts = {}) {
   if (opts.focus) ta.focus();
   if (window.innerWidth < 900) box.scrollIntoView({ behavior: "smooth" });
   await loadMessages();
+}
+// ---- Email reçu affiché « comme dans Gmail » (boutons, couleurs, logos) ----
+// Sécurité : l'HTML est nettoyé (scripts, formulaires, cadres, actions « on… », liens javascript: retirés),
+// puis ouvert dans un cadre isolé (sandbox SANS allow-scripts + règle CSP : aucun script ne peut tourner).
+// Les liens et boutons s'ouvrent dans un nouvel onglet, sans transmettre l'adresse de l'admin.
+const MAIL_BAD = "script,iframe,frame,frameset,object,embed,applet,form,input,textarea,select,option,meta,link,base,noscript,template,portal";
+function cleanMailHtml(raw) {
+  const doc = new DOMParser().parseFromString(raw, "text/html");
+  doc.querySelectorAll(MAIL_BAD).forEach((n) => n.remove());
+  for (const n of doc.querySelectorAll("*")) {
+    for (const a of [...n.attributes]) {
+      const k = a.name.toLowerCase(), v = a.value.trim().replace(/[\s\u0000-\u001f]+/g, "").toLowerCase();
+      if (k.startsWith("on") || k === "srcdoc" || k === "formaction" || k === "action" || k === "ping") { n.removeAttribute(a.name); continue; }
+      if (["href", "src", "background", "poster", "xlink:href", "srcset", "lowsrc", "dynsrc"].includes(k)) {
+        const okLink = /^(https?:|mailto:|tel:|#)/.test(v) || (k !== "href" && k !== "xlink:href" && /^data:image\/(png|jpe?g|gif|webp);/.test(v));
+        if (!okLink) n.removeAttribute(a.name);
+      }
+    }
+    if (n.tagName === "A") { n.setAttribute("target", "_blank"); n.setAttribute("rel", "noopener noreferrer"); }
+  }
+  const styles = [...doc.querySelectorAll("style")].map((x) => { x.remove(); return x.textContent; }).join("\n").replace(/<\/style/gi, "");
+  const csp = "default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:";
+  return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + csp + '">'
+    + '<meta name="referrer" content="no-referrer"><base target="_blank">'
+    + "<style>html,body{margin:0;padding:6px;background:#fff;color:#1b2a41;font:14px/1.45 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%!important}@media (max-width:640px){table[width],td[width]{width:auto!important}}</style>"
+    + "<style>" + styles + "</style></head><body>" + (doc.body ? doc.body.innerHTML : "") + "</body></html>";
+}
+function mailView(b, m, txt) {
+  const bar = el("div", null, "mviewbar");
+  const bMail = el("button", "✉️ Email", "grey"), bTxt = el("button", "📝 Texte", "grey"), bBig = el("button", "⤢ Agrandir", "grey");
+  const zone = el("div", null, "mhtml");
+  zone.append(el("div", "Chargement de l'email…", "small"));
+  bar.append(bMail, bTxt, bBig);
+  b.classList.add("hashtml");
+  b.append(bar, zone);
+  let frame = null;
+  const fit = () => { try { if (frame && frame.contentDocument) frame.style.height = Math.min(Math.max(frame.contentDocument.documentElement.scrollHeight + 4, 80), 6000) + "px"; } catch (e) { /* hauteur par défaut */ } };
+  const show = (mode) => {
+    const html = mode === "mail";
+    bMail.classList.toggle("on", html); bTxt.classList.toggle("on", !html);
+    zone.classList.toggle("hidden", !html); txt.classList.toggle("hidden", html);
+    if (!html && !txt.parentNode) b.append(txt);
+    try { localStorage.setItem("lo_mailview", mode); } catch (_) { /* navigateur privé */ }
+  };
+  bMail.addEventListener("click", () => show("mail"));
+  bTxt.addEventListener("click", () => show("text"));
+  bBig.addEventListener("click", () => {
+    const big = b.classList.toggle("mbig");
+    bBig.textContent = big ? "✕ Réduire" : "⤢ Agrandir";
+    document.body.classList.toggle("mbig-open", big);
+    setTimeout(fit, 50);
+  });
+  b.append(txt);
+  let pref = "mail"; try { pref = localStorage.getItem("lo_mailview") === "text" ? "text" : "mail"; } catch (_) { /* navigateur privé */ }
+  show(pref);
+  api({ action: "inbox_html", id: m.id }).then((d) => {
+    if (!d.html) { zone.replaceChildren(el("div", "Version email indisponible : voici le texte.", "small")); show("text"); return; }
+    frame = document.createElement("iframe");
+    frame.className = "mframe";
+    frame.title = "Email de " + (m.customer_name || m.customer_email);
+    // allow-same-origin SANS allow-scripts : l'admin peut mesurer la hauteur, l'email ne peut exécuter aucun code
+    frame.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.addEventListener("load", () => { fit(); try { frame.contentDocument.querySelectorAll("img").forEach((i) => i.addEventListener("load", fit)); } catch (e) { /* ignore */ } setTimeout(fit, 800); });
+    frame.srcdoc = cleanMailHtml(d.html);
+    zone.replaceChildren(frame);
+  }).catch((e) => { zone.replaceChildren(el("div", "Email non chargé (" + errMsg(e) + ") : voici le texte.", "small")); show("text"); });
 }
 async function openMessages(email) { await openTab("messages"); await openThread(email, { focus: true }); }
 $("mBox").addEventListener("change", () => loadMessages().catch((e) => toast(errMsg(e))));
