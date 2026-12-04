@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Espace privé — licenceoff.com</title>
+<link rel="icon" href="/img/profil-48.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap">
+<!--
+  Page privée de test (appareils TV). Elle n'est liée nulle part sur le site, n'est pas dans le plan du site
+  et demande une connexion Supabase (e-mail + mot de passe). Aucune donnée n'est lisible sans connexion.
+  Les deux réglages ci-dessous sont publics par nature (la clé « anon » est faite pour être dans le navigateur).
+  Si SUPABASE_ANON_KEY reste vide, la page demande la clé une fois et la garde dans ce navigateur.
+-->
+<script>
+  const SUPABASE_URL = "https://vnzpxfoeiixiqxkhdnik.supabase.co";
+  const SUPABASE_ANON_KEY = "";
+</script>
+<style>
+  :root { --nuit:#102A43; --bleu:#1F5FBF; --orange:#F59E0B; --creme:#F4EFE6; --vert:#15803D; --rouge:#B91C1C; --gris:#5B6B7D; --ligne:#E3DCCF; --blanc:#fff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { font-family:"Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--creme); color:var(--nuit); font-size:15px; line-height:1.45; }
+  .hidden { display:none !important; }
+  button, input, select { font-family:inherit; font-size:16px; }
+  a { color:var(--bleu); }
+  .logo { font-size:24px; font-weight:900; letter-spacing:-.5px; text-decoration:none; }
+  .logo .a, .logo .c { color:var(--bleu); } .logo .b { color:var(--orange); } .logo .c { font-size:.55em; font-weight:800; letter-spacing:0; }
+  .slogan { color:var(--gris); font-size:13px; font-weight:600; }
+
+  /* Connexion */
+  .login { max-width:380px; margin:10vh auto 24px; padding:0 16px; }
+  .card { background:var(--blanc); border-radius:16px; padding:22px; box-shadow:0 6px 24px rgba(16,42,67,.08); border:1px solid var(--ligne); }
+  .login h1 { font-size:18px; margin:14px 0 4px; }
+  .login p { margin:0 0 16px; color:var(--gris); font-size:14px; }
+  label { display:block; font-weight:700; font-size:13px; margin:12px 0 5px; }
+  label .opt { color:var(--gris); font-weight:600; }
+  input, select { width:100%; padding:11px 12px; border:1px solid #CFC6B6; border-radius:10px; background:#fff; color:var(--nuit); }
+  input:focus, select:focus { outline:3px solid rgba(31,95,191,.25); border-color:var(--bleu); }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:10px; padding:11px 16px; font-weight:800; cursor:pointer; background:var(--bleu); color:#fff; min-height:44px; }
+  .btn:hover { filter:brightness(1.06); }
+  .btn:disabled { opacity:.6; cursor:wait; }
+  .btn.orange { background:var(--orange); color:var(--nuit); }
+  .btn.ghost { background:#fff; color:var(--nuit); border:1px solid #CFC6B6; }
+  .btn.rouge { background:var(--rouge); }
+  .btn.small { padding:7px 11px; min-height:36px; font-size:14px; }
+  .btn.full { width:100%; margin-top:18px; }
+  .msg { margin-top:12px; padding:10px 12px; border-radius:10px; font-size:14px; font-weight:600; }
+  .msg.err { background:#FDECEC; color:var(--rouge); }
+  .msg.ok { background:#E8F5EC; color:var(--vert); }
+  .msg.info { background:#EEF3FC; color:var(--nuit); }
+
+  /* Espace connecté */
+  header.top { background:var(--nuit); color:#fff; }
+  header.top .in { max-width:1100px; margin:0 auto; padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header.top .logo .a, header.top .logo .c { color:#fff; }
+  header.top .tag { background:rgba(245,158,11,.18); color:var(--orange); border:1px solid rgba(245,158,11,.45); border-radius:99px; padding:2px 10px; font-size:12px; font-weight:800; }
+  header.top .who { margin-left:auto; font-size:13px; color:#CBD6E2; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  header.top .who .btn { background:transparent; border:1px solid rgba(255,255,255,.35); color:#fff; }
+  main { max-width:1100px; margin:0 auto; padding:18px 16px 40px; display:grid; grid-template-columns:380px 1fr; gap:18px; align-items:start; }
+  @media (max-width: 880px) { main { grid-template-columns:1fr; } }
+  h2 { font-size:17px; margin:0 0 4px; }
+  .sub { color:var(--gris); font-size:13px; margin:0 0 6px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row > input { flex:1; min-width:0; }
+  .row .btn { flex:none; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
+  .chip { border:1px solid #CFC6B6; background:#fff; color:var(--nuit); border-radius:99px; padding:5px 11px; font-size:13px; font-weight:700; cursor:pointer; min-height:32px; }
+  .chip:hover { border-color:var(--bleu); color:var(--bleu); }
+  .mono { font-family:ui-monospace,Consolas,"Cascadia Mono",monospace; letter-spacing:.3px; }
+  details.xt { margin-top:8px; border:1px dashed #CFC6B6; border-radius:10px; padding:8px 10px; background:#FBF8F2; }
+  details.xt summary { cursor:pointer; font-weight:700; font-size:13px; color:var(--bleu); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:18px; }
+  .actions .btn { flex:1; }
+
+  .tools { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 12px; }
+  .tools input { flex:1; min-width:180px; }
+  .tools select { width:auto; }
+  .stats { display:flex; gap:8px; flex-wrap:wrap; margin:2px 0 4px; }
+  .stat { background:#fff; border:1px solid var(--ligne); border-radius:10px; padding:6px 10px; font-size:13px; font-weight:700; }
+  .stat b { font-size:16px; margin-right:4px; }
+
+  .list { display:flex; flex-direction:column; gap:10px; }
+  .dev { background:#fff; border:1px solid var(--ligne); border-radius:14px; padding:14px; display:grid; grid-template-columns:1fr auto; gap:6px 12px; }
+  .dev.editing { outline:3px solid rgba(245,158,11,.55); }
+  .dev .id { font-weight:900; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .dev .meta { color:var(--gris); font-size:13px; word-break:break-all; }
+  .dev .meta b { color:var(--nuit); }
+  .dev .btns { display:flex; gap:6px; align-items:flex-start; flex-wrap:wrap; justify-content:flex-end; }
+  @media (max-width: 520px) { .dev { grid-template-columns:1fr; } .dev .btns { justify-content:flex-start; } }
+  .badge { display:inline-block; border-radius:99px; padding:2px 10px; font-size:12px; font-weight:800; }
+  .badge.trial { background:#FEF3DC; color:#92590A; }
+  .badge.active { background:#E3F3E8; color:var(--vert); }
+  .badge.expired { background:#FBE4E4; color:var(--rouge); }
+  .copy { border:0; background:#EEF3FC; color:var(--bleu); border-radius:8px; padding:3px 8px; font-size:12px; font-weight:800; cursor:pointer; }
+  .empty { text-align:center; color:var(--gris); padding:28px 12px; background:#fff; border:1px dashed #CFC6B6; border-radius:14px; }
+  footer { text-align:center; padding:8px 16px 28px; }
+  .toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:var(--nuit); color:#fff; padding:10px 16px; border-radius:10px; font-weight:700; font-size:14px; box-shadow:0 8px 24px rgba(16,42,67,.25); z-index:20; max-width:calc(100% - 32px); }
+</style>
+</head>
+<body>
+
+<!-- ===== Connexion ===== -->
+<section id="vueLogin" class="login hidden">
+  <div class="card">
+    <span class="logo"><span class="a">licence</span><span class="b">off</span><span class="c">.com</span></span>
+    <h1>Espace privé</h1>
+    <p>Réservé à notre équipe.</p>
+    <form id="fLogin" autocomplete="on">
+      <div id="blocCle" class="hidden">
+        <label for="lCle">Clé publique Supabase (anon)</label>
+        <input id="lCle" class="mono" autocomplete="off" spellcheck="false" placeholder="eyJ… ou sb_publishable_…">
+      </div>
+      <label for="lEmail">E-mail</label>
+      <input id="lEmail" type="email" autocomplete="username" required>
+      <label for="lPass">Mot de passe</label>
+      <input id="lPass" type="password" autocomplete="current-password" required>
+      <button class="btn full" id="bLogin" type="submit">Se connecter</button>
+      <div id="loginMsg" class="msg err hidden" role="alert"></div>
+    </form>
+  </div>
+  <footer><span class="slogan">Solutions numériques rapides et fiables</span></footer>
+</section>
+
+<!-- ===== Espace connecté ===== -->
+<section id="vueApp" class="hidden">
+  <header class="top"><div class="in">
+    <span class="logo"><span class="a">licence</span><span class="b">off</span><span class="c">.com</span></span>
+    <span class="tag">Appareils TV · test</span>
+    <div class="who"><span id="whoEmail"></span><button class="btn small" id="bLogout" type="button">Se déconnecter</button></div>
+  </div></header>
+
+  <div id="pasAdmin" class="hidden" style="max-width:1100px;margin:18px auto 0;padding:0 16px">
+    <div class="msg err">Ce compte est bien connecté, mais il n'est pas encore autorisé à gérer nos appareils. Exécutez l'étape « autoriser notre compte » (table <span class="mono">tv_admins</span>) dans Supabase, puis rechargez la page.</div>
+  </div>
+
+  <main>
+    <!-- Formulaire -->
+    <section class="card" aria-labelledby="titreForm">
+      <h2 id="titreForm">Nouvel appareil</h2>
+      <p class="sub" id="sousForm">Nous enregistrons ici chaque appareil autorisé et sa playlist.</p>
+      <form id="fDev" autocomplete="off">
+        <input type="hidden" id="dId">
+        <label for="dDevice">Identifiant de l'appareil</label>
+        <div class="row">
+          <input id="dDevice" class="mono" required placeholder="LO-XXXX-XXXX" spellcheck="false" maxlength="64">
+          <button class="btn ghost small" type="button" id="genDevice" title="Générer un identifiant">Générer</button>
+        </div>
+        <label for="dKey">Clé de l'appareil</label>
+        <div class="row">
+          <input id="dKey" class="mono" required minlength="8" maxlength="128" spellcheck="false" placeholder="8 caractères minimum">
+          <button class="btn ghost small" type="button" id="genKey" title="Générer une clé">Générer</button>
+        </div>
+        <label for="dName">Nom de la playlist</label>
+        <input id="dName" maxlength="120" placeholder="Ex. : Playlist salon">
+        <label for="dUrl">URL de la playlist <span class="opt">(M3U ou Xtream)</span></label>
+        <input id="dUrl" type="url" inputmode="url" spellcheck="false" placeholder="https://…">
+        <details class="xt" id="xt">
+          <summary>Construire l'URL depuis un accès Xtream</summary>
+          <label for="xServ">Serveur</label>
+          <input id="xServ" spellcheck="false" placeholder="http://serveur:port">
+          <div class="two">
+            <div><label for="xUser">Utilisateur</label><input id="xUser" spellcheck="false"></div>
+            <div><label for="xPass">Mot de passe</label><input id="xPass" spellcheck="false"></div>
+          </div>
+          <button class="btn ghost small" type="button" id="xBuild" style="margin-top:10px">Remplir l'URL M3U et l'EPG</button>
+        </details>
+        <label for="dEpg">URL EPG <span class="opt">(facultatif)</span></label>
+        <input id="dEpg" type="url" inputmode="url" spellcheck="false" placeholder="https://…/xmltv.php">
+        <div class="two">
+          <div>
+            <label for="dStatus">Statut</label>
+            <select id="dStatus">
+              <option value="trial">Essai</option>
+              <option value="active">Actif</option>
+              <option value="expired">Expiré</option>
+            </select>
+          </div>
+          <div>
+            <label for="dExp">Date d'expiration</label>
+            <input id="dExp" type="date">
+          </div>
+        </div>
+        <div class="chips" aria-label="Raccourcis d'expiration">
+          <button class="chip" type="button" data-plus="1">+1 jour</button>
+          <button class="chip" type="button" data-plus="3">+3 jours</button>
+          <button class="chip" type="button" data-plus="30">+1 mois</button>
+          <button class="chip" type="button" data-plus="90">+3 mois</button>
+          <button class="chip" type="button" data-plus="365">+1 an</button>
+          <button class="chip" type="button" data-plus="0">Sans date</button>
+        </div>
+        <div class="actions">
+          <button class="btn" id="bSave" type="submit">Enregistrer l'appareil</button>
+          <button class="btn ghost hidden" id="bCancel" type="button">Annuler</button>
+        </div>
+        <div id="formMsg" class="msg hidden" role="status"></div>
+      </form>
+    </section>
+
+    <!-- Liste -->
+    <section aria-labelledby="titreListe">
+      <h2 id="titreListe">Nos appareils</h2>
+      <div class="stats" id="stats"></div>
+      <div class="tools">
+        <input id="q" type="search" placeholder="Rechercher un identifiant ou une playlist">
+        <select id="fStatus" aria-label="Filtrer par statut">
+          <option value="">Tous les statuts</option>
+          <option value="trial">Essai</option>
+          <option value="active">Actif</option>
+          <option value="expired">Expiré</option>
+        </select>
+        <button class="btn ghost small" id="bReload" type="button">Actualiser</button>
+      </div>
+      <div class="list" id="list"></div>
+    </section>
+  </main>
+  <footer><span class="slogan">Solutions numériques rapides et fiables</span></footer>
+</section>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const LS_SESSION = "lo_tv_session";
+  const LS_KEY = "lo_tv_anon";
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (_) {} };
+
+  const BASE = SUPABASE_URL.replace(/\/+$/, "");
+  let anonKey = (SUPABASE_ANON_KEY || lsGet(LS_KEY) || "").trim();
+  let session = null;
+  let devices = [];
+  let deleteArmed = null;
+
+  const STATUS_LABEL = { trial: "Essai", active: "Actif", expired: "Expiré" };
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function toast(text) {
+    const t = $("toast"); t.textContent = text; t.classList.remove("hidden");
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add("hidden"), 2600);
+  }
+  function showMsg(el, kind, text) { el.className = "msg " + kind; el.textContent = text; el.classList.toggle("hidden", !text); }
+
+  // ---------- Session Supabase (API Auth, sans bibliothèque) ----------
+  function saveSession(s) { session = s; lsSet(LS_SESSION, s ? JSON.stringify(s) : null); }
+  function fromAuth(d) {
+    return { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (Number(d.expires_in) || 3600) * 1000, email: (d.user && d.user.email) || (session && session.email) || "" };
+  }
+  async function authCall(path, body) {
+    const r = await fetch(BASE + "/auth/v1/" + path, { method: "POST", headers: { apikey: anonKey, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(d.error_description || d.msg || d.message || d.error || ("Erreur " + r.status)); e.status = r.status; e.code = d.error_code || d.error; throw e; }
+    return d;
+  }
+  async function token() {
+    if (!session) throw Object.assign(new Error("Session terminée"), { auth: true });
+    if (session.expires_at - Date.now() < 60000) {
+      try { saveSession(fromAuth(await authCall("token?grant_type=refresh_token", { refresh_token: session.refresh_token }))); }
+      catch (_) { saveSession(null); throw Object.assign(new Error("Session terminée"), { auth: true }); }
+    }
+    return session.access_token;
+  }
+  async function api(path, opts = {}) {
+    const headers = Object.assign({ apikey: anonKey, authorization: "Bearer " + (await token()), "content-type": "application/json" }, opts.headers || {});
+    const r = await fetch(BASE + "/rest/v1/" + path, Object.assign({}, opts, { headers }));
+    const txt = await r.text();
+    let d = null; try { d = txt ? JSON.parse(txt) : null; } catch (_) { d = txt; }
+    if (r.status === 401) { saveSession(null); throw Object.assign(new Error("Session terminée"), { auth: true }); }
+    if (!r.ok) { const e = new Error((d && (d.message || d.hint)) || ("Erreur " + r.status)); e.code = d && d.code; e.status = r.status; throw e; }
+    return d;
+  }
+  function frenchError(e) {
+    if (e.auth) return "Votre session est terminée. Merci de vous reconnecter.";
+    if (e.code === "23505") return "Cet identifiant d'appareil existe déjà. Choisissez-en un autre ou modifiez l'appareil existant.";
+    if (e.code === "23514") return "Une valeur n'est pas acceptée (identifiant de 4 à 64 caractères, clé de 8 à 128 caractères, statut valide).";
+    if (e.code === "42501" || e.status === 403) return "Ce compte n'est pas autorisé à gérer nos appareils (table tv_admins).";
+    if (e.code === "42P01" || e.code === "PGRST205") return "La table tv_devices n'existe pas encore : exécutez d'abord le script supabase_tv_setup.sql.";
+    if (e instanceof TypeError) return "Connexion impossible. Vérifiez la connexion Internet puis réessayez.";
+    return e.message || "Une erreur est survenue.";
+  }
+
+  // ---------- Vues ----------
+  function showLogin(message) {
+    $("vueApp").classList.add("hidden"); $("vueLogin").classList.remove("hidden");
+    $("blocCle").classList.toggle("hidden", !!SUPABASE_ANON_KEY);
+    if (!SUPABASE_ANON_KEY) $("lCle").value = anonKey;
+    showMsg($("loginMsg"), "err", message || "");
+    setTimeout(() => (anonKey ? $("lEmail") : $("lCle")).focus(), 30);
+  }
+  async function showApp() {
+    $("vueLogin").classList.add("hidden"); $("vueApp").classList.remove("hidden");
+    $("whoEmail").textContent = session.email || "";
+    try {
+      const ok = await api("rpc/tv_is_admin", { method: "POST", body: "{}" });
+      $("pasAdmin").classList.toggle("hidden", ok === true);
+    } catch (e) { if (e.auth) return showLogin(frenchError(e)); }
+    resetForm();
+    await load();
+  }
+
+  $("fLogin").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!SUPABASE_ANON_KEY) { anonKey = $("lCle").value.trim(); }
+    if (!anonKey) return showMsg($("loginMsg"), "err", "Collez d'abord la clé publique Supabase (anon).");
+    const b = $("bLogin"); b.disabled = true; b.textContent = "Connexion…";
+    try {
+      const d = await authCall("token?grant_type=password", { email: $("lEmail").value.trim(), password: $("lPass").value });
+      if (!SUPABASE_ANON_KEY) lsSet(LS_KEY, anonKey);
+      saveSession(fromAuth(d));
+      $("lPass").value = "";
+      await showApp();
+    } catch (e) {
+      let m = "E-mail ou mot de passe incorrect.";
+      if (e instanceof TypeError) m = "Connexion impossible. Vérifiez la connexion Internet puis réessayez.";
+      else if (e.status === 401 || /api key|apikey|jwt/i.test(e.message)) m = "La clé publique Supabase n'est pas valide. Vérifiez-la puis réessayez.";
+      else if (e.code === "email_not_confirmed") m = "Cet e-mail n'est pas encore confirmé dans Supabase (cochez « Auto Confirm User » à la création).";
+      else if (e.status === 429) m = "Trop de tentatives. Patientez quelques minutes.";
+      showMsg($("loginMsg"), "err", m);
+    } finally { b.disabled = false; b.textContent = "Se connecter"; }
+  });
+
+  $("bLogout").addEventListener("click", async () => {
+    try { if (session) await fetch(BASE + "/auth/v1/logout", { method: "POST", headers: { apikey: anonKey, authorization: "Bearer " + session.access_token } }); } catch (_) {}
+    saveSession(null); devices = []; $("list").innerHTML = "";
+    showLogin("");
+  });
+
+  // ---------- Outils du formulaire ----------
+  const ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sans 0/O, 1/I : plus facile à recopier sur une TV
+  function rand(n, alph) { const a = new Uint32Array(n); crypto.getRandomValues(a); return Array.from(a, (x) => alph[x % alph.length]).join(""); }
+  $("genDevice").addEventListener("click", () => { $("dDevice").value = "LO-" + rand(4, ALPH) + "-" + rand(4, ALPH); });
+  $("genKey").addEventListener("click", () => { $("dKey").value = rand(16, ALPH + "abcdefghijkmnpqrstuvwxyz"); });
+  $("dDevice").addEventListener("input", (e) => { const p = e.target.selectionStart; e.target.value = e.target.value.toUpperCase().replace(/\s+/g, ""); e.target.setSelectionRange(p, p); });
+
+  function dateInputFrom(iso) { if (!iso) return ""; const d = new Date(iso); const z = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
+  document.querySelectorAll(".chip[data-plus]").forEach((c) => c.addEventListener("click", () => {
+    const n = Number(c.dataset.plus);
+    if (!n) { $("dExp").value = ""; return; }
+    const base = $("dExp").value && new Date($("dExp").value + "T23:59:59") > new Date() ? new Date($("dExp").value + "T12:00:00") : new Date();
+    base.setDate(base.getDate() + n);
+    $("dExp").value = dateInputFrom(base.toISOString());
+    if ($("dStatus").value === "expired") $("dStatus").value = "active";
+  }));
+
+  $("xBuild").addEventListener("click", () => {
+    let s = $("xServ").value.trim().replace(/\/+$/, "");
+    const u = $("xUser").value.trim(), p = $("xPass").value.trim();
+    if (!s || !u || !p) return toast("Renseignez le serveur, l'utilisateur et le mot de passe.");
+    if (!/^https?:\/\//i.test(s)) s = "http://" + s;
+    const q = "username=" + encodeURIComponent(u) + "&password=" + encodeURIComponent(p);
+    $("dUrl").value = s + "/get.php?" + q + "&type=m3u_plus&output=ts";
+    if (!$("dEpg").value.trim()) $("dEpg").value = s + "/xmltv.php?" + q;
+    $("xt").open = false;
+    toast("URL M3U et EPG remplies.");
+  });
+
+  function resetForm() {
+    $("fDev").reset(); $("dId").value = "";
+    $("titreForm").textContent = "Nouvel appareil";
+    $("sousForm").textContent = "Nous enregistrons ici chaque appareil autorisé et sa playlist.";
+    $("bSave").textContent = "Enregistrer l'appareil";
+    $("bCancel").classList.add("hidden");
+    showMsg($("formMsg"), "ok", "");
+    document.querySelectorAll(".dev.editing").forEach((x) => x.classList.remove("editing"));
+  }
+  $("bCancel").addEventListener("click", resetForm);
+
+  function editDevice(id) {
+    const d = devices.find((x) => x.id === id); if (!d) return;
+    $("dId").value = d.id; $("dDevice").value = d.device_id; $("dKey").value = d.device_key;
+    $("dName").value = d.playlist_name || ""; $("dUrl").value = d.playlist_url || ""; $("dEpg").value = d.epg_url || "";
+    $("dStatus").value = d.status; $("dExp").value = dateInputFrom(d.expires_at);
+    $("titreForm").textContent = "Modifier " + d.device_id;
+    $("sousForm").textContent = "Nous mettons à jour cet appareil. L'application TV verra les changements à sa prochaine lecture.";
+    $("bSave").textContent = "Enregistrer les modifications";
+    $("bCancel").classList.remove("hidden");
+    showMsg($("formMsg"), "ok", "");
+    document.querySelectorAll(".dev").forEach((x) => x.classList.toggle("editing", x.dataset.id === id));
+    if (window.matchMedia("(max-width: 880px)").matches) $("fDev").closest("section").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("dName").focus({ preventScroll: true });
+  }
+
+  $("fDev").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const id = $("dId").value;
+    const exp = $("dExp").value;
+    const row = {
+      device_id: $("dDevice").value.trim().toUpperCase(),
+      device_key: $("dKey").value.trim(),
+      playlist_name: $("dName").value.trim() || null,
+      playlist_url: $("dUrl").value.trim() || null,
+      epg_url: $("dEpg").value.trim() || null,
+      status: $("dStatus").value,
+      expires_at: exp ? new Date(exp + "T23:59:59").toISOString() : null,
+    };
+    if (row.device_id.length < 4) return showMsg($("formMsg"), "err", "L'identifiant doit faire au moins 4 caractères (ex. LO-XXXX-XXXX).");
+    if (row.device_key.length < 8) return showMsg($("formMsg"), "err", "La clé doit faire au moins 8 caractères. Utilisez « Générer ».");
+    const b = $("bSave"); b.disabled = true;
+    try {
+      if (id) await api("tv_devices?id=eq." + encodeURIComponent(id), { method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(row) });
+      else await api("tv_devices", { method: "POST", headers: { prefer: "return=representation" }, body: JSON.stringify(row) });
+      toast(id ? "Appareil mis à jour." : "Appareil enregistré.");
+      resetForm();
+      await load();
+    } catch (e) {
+      if (e.auth) return showLogin(frenchError(e));
+      showMsg($("formMsg"), "err", frenchError(e));
+    } finally { b.disabled = false; }
+  });
+
+  // ---------- Liste ----------
+  function effective(d) { return d.expires_at && new Date(d.expires_at) < new Date() ? "expired" : d.status; }
+  function expText(d) {
+    if (!d.expires_at) return "sans date d'expiration";
+    const dt = new Date(d.expires_at);
+    const days = Math.ceil((dt - new Date()) / 86400000);
+    const txt = dt.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+    if (days < 0) return "expiré le " + txt;
+    if (days === 0) return "expire aujourd'hui";
+    return "expire le " + txt + " (dans " + days + " j)";
+  }
+
+  async function load() {
+    $("list").innerHTML = '<div class="empty">Chargement…</div>';
+    try {
+      devices = (await api("tv_devices?select=*&order=created_at.desc")) || [];
+      render();
+    } catch (e) {
+      if (e.auth) return showLogin(frenchError(e));
+      $("list").innerHTML = '<div class="msg err">' + esc(frenchError(e)) + "</div>";
+    }
+  }
+
+  function render() {
+    const q = $("q").value.trim().toLowerCase(), f = $("fStatus").value;
+    const counts = { trial: 0, active: 0, expired: 0 };
+    devices.forEach((d) => counts[effective(d)]++);
+    $("stats").innerHTML = '<span class="stat"><b>' + devices.length + "</b>au total</span>" +
+      ["active", "trial", "expired"].map((s) => '<span class="stat"><b>' + counts[s] + "</b>" + STATUS_LABEL[s].toLowerCase() + (counts[s] > 1 ? "s" : "") + "</span>").join("");
+    const rows = devices.filter((d) => (!f || effective(d) === f) && (!q || (d.device_id + " " + (d.playlist_name || "")).toLowerCase().includes(q)));
+    if (!devices.length) { $("list").innerHTML = '<div class="empty">Aucun appareil pour le moment. Nous commençons avec le formulaire.</div>'; return; }
+    if (!rows.length) { $("list").innerHTML = '<div class="empty">Aucun appareil ne correspond à cette recherche.</div>'; return; }
+    const editing = $("dId").value;
+    $("list").innerHTML = rows.map((d) => {
+      const st = effective(d);
+      return '<article class="dev' + (d.id === editing ? " editing" : "") + '" data-id="' + esc(d.id) + '">' +
+        '<div><div class="id"><span class="mono">' + esc(d.device_id) + '</span><button class="copy" type="button" data-copy="' + esc(d.device_id) + '">Copier</button>' +
+        '<span class="badge ' + st + '">' + STATUS_LABEL[st] + (st !== d.status ? " (date passée)" : "") + "</span></div>" +
+        '<div class="meta">Clé : <span class="mono">' + esc(d.device_key.slice(0, 4)) + "••••" + '</span> <button class="copy" type="button" data-copy="' + esc(d.device_key) + '">Copier la clé</button></div>' +
+        '<div class="meta"><b>' + esc(d.playlist_name || "Playlist sans nom") + "</b> · " + (d.playlist_url ? "URL renseignée" : "pas d'URL") + (d.epg_url ? " · EPG" : "") + "</div>" +
+        '<div class="meta">' + esc(expText(d)) + "</div></div>" +
+        '<div class="btns"><button class="btn small" type="button" data-edit="' + esc(d.id) + '">Modifier</button>' +
+        '<button class="btn small ghost" type="button" data-del="' + esc(d.id) + '">Supprimer</button></div>' +
+        "</article>";
+    }).join("");
+  }
+
+  $("list").addEventListener("click", async (ev) => {
+    const t = ev.target.closest("button"); if (!t) return;
+    if (t.dataset.copy != null) {
+      try { await navigator.clipboard.writeText(t.dataset.copy); toast("Copié."); } catch (_) { toast("Copie impossible sur ce navigateur."); }
+      return;
+    }
+    if (t.dataset.edit) return editDevice(t.dataset.edit);
+    if (t.dataset.del) {
+      const id = t.dataset.del;
+      if (deleteArmed !== id) {
+        deleteArmed = id;
+        document.querySelectorAll("[data-del]").forEach((x) => { x.className = "btn small ghost"; x.textContent = "Supprimer"; });
+        t.className = "btn small rouge"; t.textContent = "Confirmer la suppression";
+        setTimeout(() => { if (deleteArmed === id) { deleteArmed = null; render(); } }, 5000);
+        return;
+      }
+      deleteArmed = null; t.disabled = true;
+      try {
+        await api("tv_devices?id=eq." + encodeURIComponent(id), { method: "DELETE" });
+        if ($("dId").value === id) resetForm();
+        toast("Appareil supprimé.");
+        await load();
+      } catch (e) { if (e.auth) return showLogin(frenchError(e)); toast(frenchError(e)); t.disabled = false; }
+    }
+  });
+  $("q").addEventListener("input", render);
+  $("fStatus").addEventListener("change", render);
+  $("bReload").addEventListener("click", load);
+
+  // ---------- Démarrage ----------
+  try { session = JSON.parse(lsGet(LS_SESSION) || "null"); } catch (_) { session = null; }
+  if (session && anonKey) showApp(); else showLogin("");
+})();
+</script>
+</body>
+</html>

@@ -345,6 +345,7 @@ async function sitemapXml() {
   if (!/<urlset[\s\S]*<\/urlset>/.test(xml) || !xml.includes("<loc>")) return null;
   const extra = ["/confidentialite"].filter((u) => !xml.includes(`<loc>${SITE}${u}</loc>`));
   if (extra.length) xml = xml.replace("</urlset>", extra.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join("\n") + "\n</urlset>");
+  xml = xml.replace(/<url>(?:(?!<\/url>)[\s\S])*?\/tv-test[\s\S]*?<\/url>\s*/g, ""); // page privée : jamais dans le plan du site
   return xml;
 }
 
@@ -360,6 +361,14 @@ export default {
         if (!r.ok) return r;
         const h = new Headers(r.headers); h.set("content-type", "image/x-icon");
         return new Response(r.body, { status: r.status, headers: h });
+      }
+      // /tv-test : page privée (test). Jamais indexée, jamais en cache, aucune adresse de provenance transmise.
+      if (/^\/tv-test(?:\.html)?\/?$/.test(path)) {
+        const r = await env.ASSETS.fetch(request);
+        const h = new Headers(r.headers);
+        h.set("x-robots-tag", "noindex, nofollow, noarchive"); h.set("cache-control", "no-store"); h.set("referrer-policy", "no-referrer");
+        h.set("x-frame-options", "DENY");
+        return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
       }
       if (path === "/llms.txt" && request.method === "GET") {
         const txt = await llmsTxt().catch(() => null);
