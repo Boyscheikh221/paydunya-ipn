@@ -45,6 +45,7 @@ async function logEvent(level: "info" | "warn" | "error", source: string, messag
 }
 
 const BUCKET = "installers";
+const RES_BUCKET = "ressources";
 const DEFAULT_FILE = Deno.env.get("INSTALLER_PATH") ?? "Office_2024_FR_64Bits.exe";
 
 Deno.serve(async (req) => {
@@ -70,14 +71,19 @@ async function handle(req: Request): Promise<Response> {
 
   const { data: row } = await db
     .from("downloads")
-    .select("status, expires_at, download_count, max_downloads, last_download_at, products(name, installer_path)")
+    .select("status, expires_at, download_count, max_downloads, last_download_at, note, resource_id, products(name, installer_path), resources(title, slug, file_path)")
     .eq("token", token)
     .maybeSingle();
 
   // deno-lint-ignore no-explicit-any
   const prod: any = row?.products;
-  const file: string = prod?.installer_path || DEFAULT_FILE;
-  const productName: string = prod?.name || "Office";
+  // ressource gratuite (SQL 81) : fichier dans l'espace privé « ressources », pas de commande
+  // deno-lint-ignore no-explicit-any
+  const res: any = row?.resource_id ? row?.resources : null;
+  const isRes = !!row?.resource_id || String(row?.note ?? "").startsWith("ressource:"); // ressource supprimée : jamais de repli sur un logiciel
+  const file: string = isRes ? String(res?.file_path ?? "") : (prod?.installer_path || DEFAULT_FILE);
+  const productName: string = isRes ? String(res?.title ?? "Ressource gratuite") : (prod?.name || "Office");
+  const bucket = isRes ? RES_BUCKET : BUCKET;
 
   // GET = simple vérification, ne consomme rien (les aperçus WhatsApp ne cassent pas le lien)
   if (req.method === "GET") {
@@ -88,7 +94,9 @@ async function handle(req: Request): Promise<Response> {
     else if (new Date(row.expires_at) < new Date()) reason = "expired";
     // délai de grâce : 30 min après le premier clic, le client peut recliquer (téléchargement bloqué ou interrompu)
     else if (row.download_count >= row.max_downloads && !(row.last_download_at && Date.now() - new Date(row.last_download_at).getTime() < 30 * 60_000)) reason = "limit";
-    return json({ ok: reason === "ok", reason, product: row ? productName : undefined });
+    if (reason === "ok" && isRes && !file) reason = "error";
+    return json({ ok: reason === "ok", reason, product: row ? productName : undefined,
+      ...(isRes ? { kind: "resource", slug: res?.slug ?? null } : {}) });
   }
 
   if (req.method !== "POST") return json({ ok: false, reason: "method" }, 405);
@@ -96,14 +104,15 @@ async function handle(req: Request): Promise<Response> {
   // POST = clic sur "Télécharger" : on consomme le lien (atomique)
   const { data: reason, error } = await db.rpc("consume_download", { p_token: token });
   if (error) { await logEvent("error", "telechargement", "Erreur en consommant un lien de téléchargement", { erreur: error.message, produit: productName }); return json({ ok: false, reason: "error" }, 500); }
-  if (reason !== "ok") return json({ ok: false, reason });
+  if (reason !== "ok") return json({ ok: false, reason, ...(isRes ? { kind: "resource", slug: res?.slug ?? null } : {}) });
+  if (isRes && !file) { await db.rpc("refund_download", { p_token: token }); await logEvent("error", "telechargement", "Ressource sans fichier : « " + productName + " »"); return json({ ok: false, reason: "error" }, 500); }
 
   // Lien externe (Google Drive, site de l'éditeur…) : on le donne tel quel, le lien licenceoff reste à usage unique
   if (/^https:\/\//i.test(file)) { await logEvent("info", "telechargement", "Téléchargement de « " + productName + " » (lien externe)"); return json({ ok: true, url: file }); }
 
   // Adresse du fichier valable 10 minutes seulement (le téléchargement doit démarrer pendant ce temps)
   const { data: signed, error: e2 } = await db.storage
-    .from(BUCKET)
+    .from(bucket)
     .createSignedUrl(file, 600, { download: file.split("/").pop() });
 
   if (e2 || !signed?.signedUrl) {
@@ -112,6 +121,6 @@ async function handle(req: Request): Promise<Response> {
     return json({ ok: false, reason: "error" }, 500);
   }
 
-  await logEvent("info", "telechargement", "Téléchargement de « " + productName + " »");
+  await logEvent("info", "telechargement", (isRes ? "Téléchargement de la ressource gratuite « " : "Téléchargement de « ") + productName + " »");
   return json({ ok: true, url: signed.signedUrl });
 }

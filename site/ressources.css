@@ -1,0 +1,24 @@
+/* licenceoff — pages Ressources gratuites (s'ajoute à services.css : même bandeau, même formulaire) */
+.rs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.rs-card { display: flex; flex-direction: column; background: #fff; border: 1px solid var(--ligne); border-radius: var(--r); overflow: hidden; color: var(--nuit); transition: box-shadow .15s, transform .15s; }
+.rs-card:hover { box-shadow: var(--ombre); transform: translateY(-2px); }
+.rs-card .ph { aspect-ratio: 16 / 10; background: linear-gradient(150deg, var(--ciel) 0%, #fff 100%); display: flex; align-items: center; justify-content: center; color: var(--bleu); }
+.rs-card .ph img { width: 100%; height: 100%; object-fit: cover; }
+.rs-card .bd { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px 18px; flex: 1; }
+.rs-card h3 { margin: 0; font-size: 18px; line-height: 1.3; }
+.rs-card p { margin: 0; color: var(--gris); flex: 1; font-size: 15px; }
+.rs-card .go { font-weight: 800; color: var(--bleu); display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+.rs-free { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--vert); background: #ecfdf3; border-radius: 99px; padding: 4px 10px; }
+.rs-label { font-size: 13px; color: var(--gris); font-weight: 700; }
+
+/* fiche d'une ressource */
+.rs-cover { border-radius: var(--r); overflow: hidden; border: 1px solid var(--ligne); background: #fff; margin-bottom: 18px; }
+.rs-cover img { width: 100%; height: auto; display: block; }
+.rs-form h2 { font-size: 21px; }
+.rs-form .opt { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; font-size: 14px; margin-top: 10px; cursor: pointer; color: var(--gris); }
+.rs-form .opt input { width: 20px; height: 20px; margin-top: 1px; flex: none; accent-color: var(--bleu); }
+.rs-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+.rs-meta li { display: inline-flex; align-items: center; gap: 6px; background: var(--ciel); color: var(--bleu); border-radius: 99px; padding: 6px 12px; font-size: 13px; font-weight: 800; }
+.rs-meta svg { flex: none; }
+@media (max-width: 900px) { .rs-body .sv-aside { order: -1; } }
+@media (prefers-reduced-motion: reduce) { .rs-card { transition: none; } .rs-card:hover { transform: none; } }

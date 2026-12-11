@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ressources gratuites : guides et modèles à télécharger — licenceoff.com</title>
+<meta name="description" content="Guides pratiques, modèles et outils offerts par licenceoff.com. Indiquez votre nom et votre email : nous vous envoyons le lien de téléchargement gratuit.">
+<meta name="theme-color" content="#1E4FB8">
+<link rel="canonical" href="https://www.licenceoff.com/ressources">
+<meta property="og:title" content="Ressources gratuites — licenceoff.com">
+<meta property="og:image" content="https://www.licenceoff.com/img/partage.jpg">
+<link rel="stylesheet" href="/shop.css?v=39">
+<link rel="stylesheet" href="/services.css?v=1">
+<link rel="stylesheet" href="/ressources.css?v=1">
+<link rel="icon" type="image/png" sizes="192x192" href="/img/profil-192.png"><link rel="icon" type="image/png" sizes="48x48" href="/img/profil-48.png"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+</head>
+<body>
+<main>
+  <section class="sv-hero">
+    <div class="wrap">
+      <div id="crumbs"></div>
+      <h1>Ressources gratuites</h1>
+      <p class="lead">Des guides pratiques, des modèles et des outils que nous avons préparés pour vous. Choisissez une ressource, indiquez votre nom et votre email : nous vous envoyons le lien de téléchargement.</p>
+      <ul class="sv-points" id="points"></ul>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <div class="sec-title"><h2>À télécharger</h2></div>
+      <div id="list" class="rs-grid"><div class="skeleton" style="min-height:260px"></div><div class="skeleton" style="min-height:260px"></div><div class="skeleton" style="min-height:260px"></div></div>
+    </div>
+  </section>
+
+  <section class="block" style="padding-top:0">
+    <div class="wrap">
+      <div class="sec-title"><h2>Comment ça marche</h2></div>
+      <ol class="sv-steps">
+        <li><b>Vous choisissez une ressource</b><span>Lisez sa présentation pour voir si elle vous sera utile.</span></li>
+        <li><b>Vous indiquez votre nom et votre email</b><span>Le formulaire prend 20 secondes.</span></li>
+        <li><b>Vous recevez le lien par email</b><span>Un lien personnel, à utiliser dans les jours qui suivent.</span></li>
+      </ol>
+    </div>
+  </section>
+</main>
+<script src="/shop.js?v=39"></script>
+<script>
+LO.page("resources");
+const { el, $ } = LO;
+LO.seo({ path: LO.url.resources });
+$("#crumbs").replaceChildren(LO.crumbs([["Accueil", LO.url.home], ["Ressources gratuites"]]));
+$("#points").replaceChildren(...["100 % gratuit", "Lien envoyé par email", "Basé à Dakar"].map((t) => el("li", {}, LO.icon(LO.ICONS.check, 18), t)));
+function card(r) {
+  return el("a", { class: "rs-card", href: LO.url.resource(r.slug) },
+    el("span", { class: "ph" }, r.image_url ? el("img", { src: r.image_url, alt: "", loading: "lazy" }) : LO.icon(LO.ICONS.download, 44)),
+    el("span", { class: "bd" },
+      el("span", { class: "rs-free" }, LO.icon(LO.ICONS.gift, 14), "Gratuit"),
+      el("h3", { text: r.title }), el("p", { text: r.short || "" }),
+      r.file_label ? el("span", { class: "rs-label", text: r.file_label }) : null,
+      el("span", { class: "go" }, "Recevoir gratuitement", LO.icon(LO.ICONS.arrow, 18))));
+}
+LO.boutique({ action: "resources" }).then((d) => {
+  const list = d.resources || [];
+  if (!list.length) { $("#list").replaceChildren(el("div", { class: "empty", text: "Nos premières ressources arrivent bientôt. Revenez nous voir !" })); return; }
+  $("#list").replaceChildren(...list.map(card));
+  LO.jsonLd({ "@context": "https://schema.org", "@type": "ItemList", itemListElement: list.map((r, i) => ({ "@type": "ListItem", position: i + 1, url: LO.SITE + LO.url.resource(r.slug), name: r.title })) });
+}).catch(() => $("#list").replaceChildren(el("div", { class: "empty", text: "Erreur de chargement. Réessayez dans un instant." })));
+</script>
+</body>
+</html>

@@ -34,6 +34,7 @@ function rewriteTarget(path) {
   if (/^\/blog\/[^/]+\/?$/.test(path)) return "/article";
   if (/^\/page\/[^/]+\/?$/.test(path)) return "/page";
   if (/^\/services\/[^/]+\/?$/.test(path)) return "/service";
+  if (/^\/ressources\/[^/]+\/?$/.test(path)) return "/ressource";
   return null;
 }
 // pages servies telles quelles mais qu'on remplit aussi pour les robots
@@ -267,6 +268,14 @@ async function renderFor(path) {
     if (!p) return null;
     return { type: "service", title: p.seo_title || p.title, description: cut(plain(p.seo_description || p.short || p.content || p.title), 155),
       image: abs(p.image_url), url: SITE + "/services/" + encodeURIComponent(p.slug) };
+  }
+  m = path.match(/^\/ressources\/([^/]+)\/?$/);
+  if (m) {
+    const slug = decodeURIComponent(m[1]);
+    const d = await api({ action: "resource", slug }); const p = d && d.resource;
+    if (!p) return null;
+    return { meta: { type: "website", title: p.seo_title || p.title + " — ressource gratuite", description: cut(plain(p.seo_description || p.short || p.content || p.title), 155),
+      image: abs(p.image_url), url: SITE + "/ressources/" + encodeURIComponent(p.slug) } };
   }
   return null;
 }

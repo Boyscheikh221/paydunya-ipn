@@ -2278,6 +2278,17 @@ Deno.serve(async (req) => {
         // 🔁 clés envoyées aux clients d'avant le site (SQL 77) ; sans la table, la liste s'affiche quand même
         const { data: lrp } = await db.from("key_replacements").select("customer_email, old_key_value, new_key_value, source, reason, emailed, created_at, products(name)").not("customer_email", "is", null).order("created_at").limit(5000);
         for (const r of lrp ?? []) { const c = by.get(String(r.customer_email)); if (c?.legacy) c.legacy.replacements.push(r); }
+        // 🎁 ressources gratuites demandées (SQL 81) : le contact entre dans le CRM avec l'étiquette « Ressource gratuite »
+        const { data: rsu } = await db.from("resource_signups").select("email, name, resource_title, status, created_at").order("created_at").limit(20000);
+        for (const r of rsu ?? []) {
+          const k = String(r.email).toLowerCase();
+          if (!by.has(k)) by.set(k, { email: k, name: r.name ?? "", phone: null, ip: null, orders: [], spent: 0, paid_orders: 0, codes: new Set(), first: r.created_at, last: r.created_at });
+          const c = by.get(k);
+          if (!c.name && r.name) c.name = r.name;
+          if (r.created_at < c.first) c.first = r.created_at;
+          if (r.created_at > c.last) c.last = r.created_at;
+          (c.resources ??= []).push({ title: r.resource_title, at: r.created_at, status: r.status });
+        }
         // consentement aux offres par email
         const { data: mk } = await db.from("marketing_contacts").select("email, optin, optin_at, unsub_at").limit(50000);
         const mkBy = Object.fromEntries((mk ?? []).map((m) => [m.email, m]));
@@ -2534,6 +2545,69 @@ ${q.valid_until ? `<p style="margin:0 0 12px">Ce devis est valable jusqu'au ${es
         return json({ ok: true });
       }
 
+      // ================= Ressources gratuites (SQL 81) : fiches + inscrits =================
+      case "resources_list": {
+        const [{ data, error }, { data: su }, { data: files }] = await Promise.all([
+          db.from("resources").select("*").order("sort").order("title"),
+          db.from("resource_signups").select("resource_id, status").limit(20000),
+          db.storage.from("ressources").list("", { limit: 300, sortBy: { column: "name", order: "asc" } }),
+        ]);
+        if (error) return json({ error: String(error.message).includes("does not exist") ? "sql_81_manquant" : error.message }, 500);
+        const cnt: Record<string, number> = {};
+        for (const r of su ?? []) if (r.resource_id && r.status === "sent") cnt[r.resource_id as string] = (cnt[r.resource_id as string] ?? 0) + 1;
+        return json({ rows: (data ?? []).map((x) => ({ ...x, signups: cnt[x.id] ?? 0 })),
+          files: (files ?? []).filter((f) => f.id).map((f) => ({ name: f.name, size: f.metadata?.size ?? null })) });
+      }
+      case "resource_save": {
+        const title = str(body.title, 150);
+        if (title.length < 2) return json({ error: "titre_obligatoire" }, 400);
+        const slug = slugify(str(body.slug, 80) || title);
+        if (!slug) return json({ error: "titre_obligatoire" }, 400);
+        const fp = str(body.file_path, 500);
+        // fichier : nom d'un fichier de l'espace privé « ressources », ou lien https (Google Drive…)
+        const file_path = !fp ? null : /^https:\/\/\S+$/i.test(fp) ? fp : safeFileName(fp) === fp ? fp : "";
+        if (file_path === "") return json({ error: "fichier_invalide" }, 400);
+        const published = body.published === true;
+        if (published && !file_path) return json({ error: "fichier_obligatoire_pour_publier" }, 400);
+        const img = str(body.image_url, 500);
+        const row = {
+          title, slug, short: str(body.short, 300) || null, content: str(body.content, 20000) || null,
+          image_url: /^https:\/\/\S+$/i.test(img) ? img : null, file_path, file_label: str(body.file_label, 60) || null,
+          link_days: clamp(Math.floor(Number(body.link_days) || 3), 1, 30), max_downloads: clamp(Math.floor(Number(body.max_downloads) || 3), 1, 10),
+          published, sort: clamp(Math.floor(Number(body.sort) || 0), 0, 999),
+          seo_title: str(body.seo_title, 120) || null, seo_description: str(body.seo_description, 320) || null, updated_at: new Date().toISOString(),
+        };
+        const id = str(body.id, 40);
+        const { data, error } = id ? await db.from("resources").update(row).eq("id", id).select().single() : await db.from("resources").insert(row).select().single();
+        if (error) return json({ error: String(error.message).includes("duplicate") ? "adresse_deja_utilisee" : error.message }, String(error.message).includes("duplicate") ? 400 : 500);
+        await logEvent("info", "ressources", "Ressource « " + title + " » enregistrée" + (published ? " (publiée)" : " (brouillon)"));
+        return json({ row: data });
+      }
+      case "resource_delete": { // les inscrits restent (fiche client) ; les liens déjà envoyés sont désactivés
+        const id = str(body.id, 40);
+        const { data: r } = await db.from("resources").select("title").eq("id", id).maybeSingle();
+        if (!r) return json({ error: "introuvable" }, 404);
+        await db.from("downloads").update({ status: "revoked", revoked_at: new Date().toISOString(), revoked_reason: "admin" }).eq("resource_id", id).neq("status", "revoked");
+        const { error } = await db.from("resources").delete().eq("id", id);
+        if (error) return json({ error: error.message }, 500);
+        await logEvent("info", "ressources", "Ressource « " + r.title + " » supprimée (liens envoyés désactivés)");
+        return json({ ok: true });
+      }
+      case "resource_upload_url": { // fichier d'une ressource → espace privé "ressources"
+        const name = safeFileName(body.filename);
+        if (!name || !/\.[A-Za-z0-9]{2,5}$/.test(name)) return json({ error: "nom_de_fichier_invalide" }, 400);
+        if (/\.(exe|msi|bat|cmd|ps1|vbs|js|scr|com|jar|apk|html?|svg)$/i.test(name)) return json({ error: "type_de_fichier_refuse" }, 400);
+        const { data, error } = await db.storage.from("ressources").createSignedUploadUrl(name, { upsert: true });
+        if (error) return json({ error: error.message }, 500);
+        return json({ url: data.signedUrl, path: data.path ?? name });
+      }
+      case "resource_signups_list": {
+        const { data, error } = await db.from("resource_signups").select("id, resource_id, resource_title, name, email, offers_optin, status, ip, created_at, downloads(download_count, max_downloads, expires_at, status)")
+          .order("created_at", { ascending: false }).limit(2000);
+        if (error) return json({ error: String(error.message).includes("does not exist") ? "sql_81_manquant" : error.message }, 500);
+        return json({ rows: data ?? [] });
+      }
+
       // ================= FAQ =================
       // ================= Promos programmées =================
       case "promos_list": {
@@ -2719,7 +2793,7 @@ ${q.valid_until ? `<p style="margin:0 0 12px">Ce devis est valable jusqu'au ${es
 
       // ================= Liens de téléchargement =================
       case "list": {
-        const { data, error } = await db.from("downloads").select("*, products(name), orders(ref)")
+        const { data, error } = await db.from("downloads").select("*, products(name), orders(ref), resources(title)")
           .order("created_at", { ascending: false }).limit(300);
         if (error) return json({ error: error.message }, 500);
         return json({ rows: data });

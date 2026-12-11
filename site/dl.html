@@ -44,6 +44,7 @@ const WHATSAPP_NUMBER = "221777860777"; // sans le +
 
 const token = new URLSearchParams(location.search).get("t") || "";
 const box = document.getElementById("content");
+let info = {}; // réponse de la vérification : { kind: "resource", slug, product } pour une ressource gratuite
 
 const MESSAGES = {
   pending:   ["Lien pas encore activé", "Votre lien sera activé dès que votre commande est confirmée. Contactez-nous sur WhatsApp."],
@@ -61,10 +62,22 @@ function el(tag, text, cls) {
   return e;
 }
 
+// ressource gratuite : un lien expiré ou utilisé se redemande en 20 secondes sur la page de la ressource
+const RES_MESSAGES = {
+  expired: ["Lien expiré", "Ce lien n'est plus valable. Vous pouvez redemander la ressource gratuitement : un nouveau lien vous sera envoyé par email."],
+  limit:   ["Lien déjà utilisé", "Ce lien a atteint son nombre de téléchargements. Vous pouvez redemander la ressource gratuitement : un nouveau lien vous sera envoyé par email."],
+  revoked: ["Lien désactivé", "Ce lien n'est plus actif (un lien plus récent vous a peut-être été envoyé). Vous pouvez redemander la ressource gratuitement."],
+};
 function showProblem(reason) {
-  const [title, text] = MESSAGES[reason] || MESSAGES.error;
+  const isRes = info.kind === "resource";
+  const [title, text] = (isRes && RES_MESSAGES[reason]) || MESSAGES[reason] || MESSAGES.error;
   box.replaceChildren();
   box.append(el("h1", title, "ko"), el("p", text));
+  if (isRes && info.slug && RES_MESSAGES[reason]) {
+    const r = el("a", "Redemander la ressource", "wa");
+    r.href = "/ressources/" + encodeURIComponent(info.slug); r.style.background = "var(--bleu)"; r.style.marginRight = "8px";
+    box.append(r);
+  }
   const a = el("a", "Écrire sur WhatsApp", "wa");
   a.href = "https://wa.me/" + WHATSAPP_NUMBER;
   box.append(a);
@@ -72,8 +85,17 @@ function showProblem(reason) {
 
 function showReady() {
   box.replaceChildren();
-  const btn = el("button", "Télécharger Office");
-  box.append(
+  const isRes = info.kind === "resource";
+  const btn = el("button", isRes ? "Télécharger la ressource" : "Télécharger Office");
+  if (isRes) {
+    document.title = "Téléchargement — " + (info.product || "ressource gratuite") + " — licenceoff.com";
+    box.append(
+      el("h1", "Votre ressource est prête", "ok"),
+      el("p", info.product || ""),
+      btn,
+      el("p", "Ce lien est personnel : merci de ne pas le partager. Un ami en a besoin ? Il peut la demander gratuitement sur licenceoff.com/ressources.", "note"),
+    );
+  } else box.append(
     el("h1", "Votre téléchargement est prêt", "ok"),
     el("p", "Cliquez sur le bouton ci-dessous. Ce lien est personnel et ne fonctionne qu'une seule fois."),
     btn,
@@ -90,6 +112,7 @@ function showReady() {
         body: JSON.stringify({ t: token }),
       });
       const d = await r.json();
+      if (d.kind) info = d;
       if (d.ok && d.url) {
         btn.textContent = "Téléchargement lancé ✔ (recliquer si besoin)";
         btn.disabled = false;
@@ -108,6 +131,7 @@ function showReady() {
   try {
     const r = await fetch(FUNCTION_URL + "?t=" + encodeURIComponent(token));
     const d = await r.json();
+    info = d || {};
     d.ok ? showReady() : showProblem(d.reason);
   } catch (_) {
     showProblem("error");

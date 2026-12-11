@@ -768,6 +768,7 @@ async function sitemap() {
   ]);
   const { data: rubs } = await db.from("rubriques").select("slug").eq("active", true);
   const { data: servs } = await db.from("services").select("slug, updated_at").eq("published", true);
+  const { data: ress } = await db.from("resources").select("slug, updated_at").eq("published", true).not("file_path", "is", null);
   const catById = Object.fromEntries((cats ?? []).map((c) => [c.id, c]));
   const used = new Set((prods ?? []).map((p) => p.category_id));
   for (const id of [...used]) { const par = catById[id as string]?.parent_id; if (par) used.add(par); }
@@ -784,6 +785,8 @@ async function sitemap() {
     ...(pages ?? []).map((p) => `<url><loc>${site}/page/${x(encodeURIComponent(p.slug))}</loc>${day(p.updated_at)}</url>`),
     ...((servs ?? []).length ? [`<url><loc>${site}/services</loc></url>`] : []),
     ...(servs ?? []).map((p) => `<url><loc>${site}/services/${x(encodeURIComponent(p.slug))}</loc>${day(p.updated_at)}</url>`),
+    ...((ress ?? []).length ? [`<url><loc>${site}/ressources</loc></url>`] : []),
+    ...(ress ?? []).map((p) => `<url><loc>${site}/ressources/${x(encodeURIComponent(p.slug))}</loc>${day(p.updated_at)}</url>`),
   ];
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`,
     { headers: { ...cors, "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
@@ -876,6 +879,75 @@ async function serviceRequest(req: Request, body: any): Promise<Response> {
     }, email).catch(() => null);
   }
   return json({ ok: true, ref: r.ref });
+}
+
+// ================= Ressources gratuites (SQL 81) : nom + email → lien de téléchargement par email =================
+// Le lien est un lien de téléchargement comme ceux des logiciels (table downloads, page /dl) :
+// personnel, limité dans le temps et en nombre de téléchargements, révocable dans l'admin (onglet Liens).
+const RESOURCE_LIST_FIELDS = "id, slug, title, short, image_url, file_label, sort";
+const RES_CONSENT = "J'accepte que licenceoff.com utilise mon nom et mon email pour m'envoyer cette ressource et me recontacter au sujet de nos produits et services. Je peux demander la suppression de mes données à tout moment.";
+// deno-lint-ignore no-explicit-any
+async function resourceRequest(req: Request, body: any): Promise<Response> {
+  // piège à robots : champ caché que seuls les robots remplissent
+  if (str(body.website, 200)) return json({ ok: true });
+  const ip = (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "").trim().slice(0, 64) || null;
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString(), dayAgo = new Date(Date.now() - 86_400_000).toISOString();
+  // anti-abus : 60 demandes par heure pour tout le site (protège le quota d'emails), 5 par heure et par adresse IP
+  const { count: all } = await db.from("resource_signups").select("id", { count: "exact", head: true }).gte("created_at", hourAgo);
+  if ((all ?? 0) >= 60) { await logEvent("warn", "ressources", "Plus de 60 demandes de ressources en une heure : les suivantes sont refusées pour l'instant"); return json({ error: "trop_de_demandes" }, 429); }
+  if (ip) {
+    const { count } = await db.from("resource_signups").select("id", { count: "exact", head: true }).eq("ip", ip).gte("created_at", hourAgo);
+    if ((count ?? 0) >= 5) return json({ error: "trop_de_demandes" }, 429);
+  }
+  const { data: rs } = await db.from("resources").select("id, slug, title, file_path, link_days, max_downloads").eq("slug", str(body.resource, 80)).eq("published", true).maybeSingle();
+  if (!rs || !rs.file_path) return json({ error: "ressource_introuvable" }, 404);
+  const name = str(body.name, 100).replace(/[\u0000-\u001f<>]/g, ""), email = str(body.email, 200).toLowerCase();
+  const errors: Record<string, string> = {};
+  if (name.length < 2) errors.name = "Indiquez votre prénom et votre nom.";
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) errors.email = "Adresse email invalide.";
+  if (body.consent !== true) errors.consent = "Cochez la case pour recevoir la ressource.";
+  if (Object.keys(errors).length) return json({ error: "champs_invalides", fields: errors }, 400);
+  // anti-abus par email : 5 demandes par jour en tout, 2 par jour pour la même ressource
+  const { data: mine } = await db.from("resource_signups").select("resource_id").eq("email", email).gte("created_at", dayAgo).limit(20);
+  if ((mine ?? []).length >= 5) return json({ error: "trop_de_demandes" }, 429);
+  if ((mine ?? []).filter((m) => m.resource_id === rs.id).length >= 2) return json({ error: "deja_envoye" }, 429);
+  const offers = body.offers === true;
+  const base = { resource_id: rs.id, resource_title: rs.title, name, email, offers_optin: offers, consent_text: RES_CONSENT, ip, user_agent: str(req.headers.get("user-agent"), 300) || null };
+  // client bloqué (Clients > 🚩) : rien n'est envoyé automatiquement, c'est l'équipe qui décide
+  const { data: flag } = await db.from("customer_flags").select("level").eq("email", email).maybeSingle();
+  if (flag?.level === "blocked") {
+    await db.from("resource_signups").insert({ ...base, status: "blocked" });
+    await logEvent("warn", "ressources", "Ressource « " + rs.title + " » demandée par un client bloqué : rien n'a été envoyé", { email });
+    return json({ error: "by_team" }, 403);
+  }
+  // nouveau lien ; les liens précédents de la même personne pour cette ressource sont désactivés
+  await db.from("downloads").update({ status: "revoked", revoked_at: new Date().toISOString(), revoked_reason: "renewed" })
+    .eq("resource_id", rs.id).eq("email", email).neq("status", "revoked");
+  const token = newToken(24);
+  const days = Math.max(1, Math.min(30, Number(rs.link_days) || 3)), max = Math.max(1, Math.min(10, Number(rs.max_downloads) || 3));
+  const { data: dl, error: e1 } = await db.from("downloads").insert({ token, email, note: "ressource:" + rs.slug, status: "active", max_downloads: max,
+    expires_at: new Date(Date.now() + days * 86_400_000).toISOString(), activated_at: new Date().toISOString(), resource_id: rs.id, created_by: "client" }).select("id").single();
+  if (e1 || !dl) { await logEvent("error", "ressources", "Lien de ressource non créé", { erreur: e1?.message ?? null }); return json({ error: "error" }, 500); }
+  const { site, wa } = siteCtx();
+  const link = site + "/dl?t=" + encodeURIComponent(token);
+  const validity = "Ce lien est personnel : il est valable " + days + " jour" + (days > 1 ? "s" : "") + ", pour " + max + " téléchargement" + (max > 1 ? "s" : "") + ".";
+  const sent = await resendSend(email, {
+    subject: "Votre ressource gratuite : " + rs.title,
+    html: wrapHtml(`<p style="margin:0 0 12px">${esc(hello(name))}</p>
+<p style="margin:0 0 12px">Merci pour votre intérêt. Voici votre ressource gratuite <b>${esc(rs.title)}</b>.</p>
+${buttonHtml(link, "Télécharger la ressource")}
+<p style="margin:0 0 12px;font-size:13px;color:#5b6b86;text-align:center">${esc(validity)} Après ce délai, vous pouvez la redemander sur <a href="${esc(site)}/ressources/${esc(encodeURIComponent(rs.slug))}" style="color:${EM.B}">notre site</a>.</p>
+<p style="margin:16px 0 12px">Une question, ou besoin d'une licence Windows ou Office ? Nous vous répondons sur WhatsApp.</p>${waButtonHtml(wa)}
+<p style="margin:12px 0 0;font-size:12px;color:#8a97ad">Vous recevez cet email parce que vous avez demandé cette ressource sur licenceoff.com. Si ce n'est pas vous, ignorez simplement cet email.</p>`),
+    text: hello(name) + "\n\nMerci pour votre intérêt. Voici votre ressource gratuite : " + rs.title + "\n\nTélécharger : " + link + "\n" + validity +
+      "\n\nUne question ? WhatsApp : https://wa.me/" + wa + "\n\nVous recevez cet email parce que vous avez demandé cette ressource sur licenceoff.com." + footerText(),
+    headers: { "X-Entity-Ref-ID": "RES-" + String(dl.id).slice(0, 8) },
+  }).catch(() => ({ ok: false }));
+  await db.from("resource_signups").insert({ ...base, status: sent?.ok ? "sent" : "failed", download_id: dl.id });
+  if (offers) await setMarketing(email, true, "ressource").catch(() => null);
+  await logEvent(sent?.ok ? "info" : "error", "ressources", "Ressource « " + rs.title + " » demandée par " + name + " <" + email + ">" + (sent?.ok ? "" : " — email NON envoyé"));
+  if (!sent?.ok) return json({ error: "email_non_envoye" }, 502);
+  return json({ ok: true });
 }
 
 Deno.serve(async (req) => {
@@ -1134,16 +1206,17 @@ async function handle(req: Request): Promise<Response> {
     }
     // ---------- Pages libres (créées dans l'admin) ----------
     case "nav": { // liens du menu et du pied de page
-      const [{ data }, { data: px }, { data: ga }] = await Promise.all([
+      const [{ data }, { data: px }, { data: ga }, { count: resCount }] = await Promise.all([
         db.from("pages").select("slug, title, in_menu, in_footer").eq("published", true).order("sort").order("title"),
         db.from("settings").select("value").eq("key", "meta_pixel_id").maybeSingle(),
         db.from("settings").select("key, value").in("key", ["google_ads_id", "google_ads_purchase_label"]),
+        db.from("resources").select("id", { count: "exact", head: true }).eq("published", true).not("file_path", "is", null), // lien « Ressources gratuites » seulement s'il y en a
       ]);
       const gset = Object.fromEntries((ga ?? []).map((r) => [r.key, String(r.value ?? "")]));
       const gadsId = /^AW-\d{6,15}$/.test(gset.google_ads_id ?? "") ? gset.google_ads_id : "";
       const gadsLabel = gadsId && /^[A-Za-z0-9_-]{4,40}$/.test(gset.google_ads_purchase_label ?? "") ? gset.google_ads_purchase_label : "";
       return json({ pixel: /^\d{5,20}$/.test(String(px?.value ?? "")) ? String(px?.value) : "", gads: gadsId, gads_purchase: gadsLabel, menu: (data ?? []).filter((p) => p.in_menu).map((p) => ({ slug: p.slug, title: p.title })),
-        footer: (data ?? []).filter((p) => p.in_footer).map((p) => ({ slug: p.slug, title: p.title })) });
+        footer: (data ?? []).filter((p) => p.in_footer).map((p) => ({ slug: p.slug, title: p.title })), resources: (resCount ?? 0) > 0 });
     }
     case "page": {
       const { data } = await db.from("pages").select("slug, title, content, image_url, seo_title, seo_description, updated_at, show_whatsapp")
@@ -1168,6 +1241,23 @@ async function handle(req: Request): Promise<Response> {
       return json({ service: pub, others: others ?? [] });
     }
     case "service_request": return serviceRequest(req, body);
+    // ---------- Ressources gratuites (guides, modèles…) : liste, fiche, demande par email ----------
+    case "resources": {
+      const { data, error } = await db.from("resources").select(RESOURCE_LIST_FIELDS).eq("published", true).not("file_path", "is", null).order("sort").order("title");
+      if (error) return json({ resources: [] }); // table pas encore créée (SQL 81) : page vide, pas d'erreur
+      return json({ resources: data ?? [] });
+    }
+    case "resource": {
+      // deno-lint-ignore no-explicit-any
+      const { data } = await db.from("resources").select(RESOURCE_LIST_FIELDS + ", content, link_days, max_downloads, seo_title, seo_description, updated_at")
+        .eq("slug", str(body.slug, 80)).eq("published", true).not("file_path", "is", null).maybeSingle() as { data: any };
+      if (!data) return json({ error: "not_found" }, 404);
+      const { data: others } = await db.from("resources").select(RESOURCE_LIST_FIELDS).eq("published", true).not("file_path", "is", null).neq("id", data.id).order("sort").limit(6);
+      // deno-lint-ignore no-explicit-any
+      const { id: _id, ...pub } = data as any;
+      return json({ resource: pub, others: (others ?? []).map(({ id: _x, ...o }) => o), consent: RES_CONSENT });
+    }
+    case "resource_request": return resourceRequest(req, body);
 
     case "post": {
       const { data } = await db.from("posts").select("slug, title, excerpt, content, cover_url, cover_video, published_at, updated_at, views, rubrique_id, show_whatsapp")

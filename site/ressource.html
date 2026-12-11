@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ressource gratuite — licenceoff.com</title>
+<meta name="theme-color" content="#1E4FB8">
+<meta property="og:image" content="https://www.licenceoff.com/img/partage.jpg">
+<link rel="stylesheet" href="/shop.css?v=39">
+<link rel="stylesheet" href="/services.css?v=1">
+<link rel="stylesheet" href="/ressources.css?v=1">
+<link rel="icon" type="image/png" sizes="192x192" href="/img/profil-192.png"><link rel="icon" type="image/png" sizes="48x48" href="/img/profil-48.png"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+</head>
+<body>
+<main id="view">
+  <section class="sv-hero"><div class="wrap"><div class="skeleton" style="min-height:160px;opacity:.25"></div></div></section>
+</main>
+<script src="/shop.js?v=39"></script>
+<script>
+// page d'une ressource gratuite (www.licenceoff.com/ressources/<adresse>) : présentation + formulaire nom / email
+LO.page("resources");
+const { el, $ } = LO;
+const slug = LO.slugFromPath("ressources", "r");
+
+function notFound() {
+  document.title = "Ressource introuvable — licenceoff.com";
+  $("#view").replaceChildren(el("section", { class: "block" }, el("div", { class: "wrap" },
+    LO.crumbs([["Accueil", LO.url.home], ["Ressources gratuites", LO.url.resources], ["Ressource introuvable"]]),
+    el("h1", { text: "Ressource introuvable" }), el("p", { text: "Cette ressource n'existe plus ou a changé d'adresse." }),
+    el("a", { class: "btn", href: LO.url.resources, text: "Voir toutes nos ressources" }))));
+}
+function field(id, label, input) {
+  input.id = id; input.classList.add("field"); input.required = true;
+  input.setAttribute("aria-describedby", id + "-err");
+  return el("div", { "data-f": id }, el("label", { for: id }, label, el("span", { class: "req", "aria-hidden": "true", text: " *" })), input,
+    el("div", { class: "err", id: id + "-err", "aria-live": "polite" }));
+}
+function showErrors(fields) {
+  document.querySelectorAll(".sv-form .err").forEach((e) => (e.textContent = ""));
+  document.querySelectorAll('.sv-form [aria-invalid="true"]').forEach((e) => e.removeAttribute("aria-invalid"));
+  let first = null;
+  for (const [k, msg] of Object.entries(fields || {})) {
+    const f = document.querySelector('[data-f="' + k + '"]'); if (!f) continue;
+    const e = f.querySelector(".err"); if (e) e.textContent = msg;
+    const t = f.querySelector(".field, input"); if (t) t.setAttribute("aria-invalid", "true");
+    if (!first) first = f;
+  }
+  if (first) { const i = first.querySelector("input"); if (i) i.focus(); }
+}
+const ERRORS = {
+  trop_de_demandes: "Trop de demandes envoyées. Réessayez dans une heure, ou écrivez-nous sur WhatsApp.",
+  deja_envoye: "Nous vous avons déjà envoyé cette ressource aujourd'hui. Regardez dans votre boîte mail (et dans « Promotions » ou « Spam »).",
+  by_team: "Nous ne pouvons pas envoyer cette ressource automatiquement à cette adresse. Écrivez-nous sur WhatsApp, nous vous aidons.",
+  email_non_envoye: "L'email n'a pas pu partir. Vérifiez votre adresse et réessayez dans quelques minutes, ou écrivez-nous sur WhatsApp.",
+  ressource_introuvable: "Cette ressource n'est plus disponible.",
+};
+
+function form(r, consentText) {
+  const name = field("name", "Prénom et nom", el("input", { type: "text", autocomplete: "name", maxlength: "100" }));
+  const email = field("email", "Email (pour recevoir le lien)", el("input", { type: "email", autocomplete: "email", inputmode: "email", maxlength: "200", placeholder: "vous@exemple.com" }));
+  const consent = el("input", { type: "checkbox", id: "consent", "aria-describedby": "consent-err" });
+  const offers = el("input", { type: "checkbox", id: "offers" });
+  const hp = el("input", { type: "text", name: "website", class: "hp", tabindex: "-1", autocomplete: "off", "aria-hidden": "true" });
+  const send = el("button", { type: "submit", class: "btn orange block send" }, LO.icon(LO.ICONS.mail, 18), " Recevoir la ressource");
+  const msg = el("div", { class: "msg", role: "alert" });
+  const f = el("form", { class: "sv-form rs-form", id: "recevoir", novalidate: "" },
+    el("h2", { text: "Recevoir gratuitement" }),
+    el("p", { class: "note", text: "Nous vous envoyons le lien de téléchargement par email, tout de suite." }),
+    name, email,
+    el("div", { "data-f": "consent" }, el("label", { class: "consent" }, consent,
+      el("span", {}, consentText, el("span", { class: "req", "aria-hidden": "true", text: " *" }), " ", el("a", { href: LO.url.privacy, target: "_blank", text: "Confidentialité" }))),
+      el("div", { class: "err", id: "consent-err", "aria-live": "polite" })),
+    el("label", { class: "opt" }, offers, el("span", { text: "Facultatif : je veux aussi recevoir vos offres et nouveautés par email (désinscription en un clic)." })),
+    hp, send, msg);
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault(); msg.textContent = "";
+    const payload = { action: "resource_request", resource: r.slug, name: $("#name").value.trim(), email: $("#email").value.trim(), consent: consent.checked, offers: offers.checked, website: hp.value };
+    const errs = {};
+    if (payload.name.length < 2) errs.name = "Indiquez votre prénom et votre nom.";
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(payload.email)) errs.email = "Adresse email invalide.";
+    if (!payload.consent) errs.consent = "Cochez la case pour recevoir la ressource.";
+    showErrors(errs); if (Object.keys(errs).length) return;
+    send.disabled = true; const label = send.lastChild.textContent; send.lastChild.textContent = " Envoi en cours…";
+    try {
+      const d = await LO.boutique(payload).catch((x) => x && x.error ? x : { error: "network" });
+      if (d.error === "champs_invalides") { showErrors(d.fields); return; }
+      if (d.error) { msg.textContent = ERRORS[d.error] || "L'envoi n'a pas marché. Vérifiez votre connexion et réessayez, ou écrivez-nous sur WhatsApp."; return; }
+      LO.px("Lead", { content_name: r.title, content_category: "ressource" });
+      const ok = el("div", { class: "sv-ok", role: "status", tabindex: "-1" },
+        el("div", { class: "check" }, LO.icon(LO.ICONS.mail, 30)),
+        el("h2", { text: "C'est envoyé !" }),
+        el("p", { text: "Nous venons d'envoyer le lien de téléchargement à " + payload.email + "." }),
+        el("p", { text: "Pas d'email dans quelques minutes ? Regardez dans « Promotions » ou « Spam »." }),
+        el("a", { class: "btn light", href: LO.url.resources, text: "Voir nos autres ressources" }));
+      f.replaceChildren(ok); ok.focus();
+    } finally { if (send.isConnected) { send.disabled = false; send.lastChild.textContent = label; } }
+  });
+  return f;
+}
+
+LO.boutique({ action: "resource", slug }).then((d) => {
+  const r = d.resource; if (!r) return notFound();
+  const path = LO.url.resource(r.slug);
+  LO.seo({ title: r.seo_title || r.title + " — ressource gratuite", description: (r.seo_description || r.short || r.title).slice(0, 160), path, image: r.image_url || null });
+  const content = el("div", { class: "content" }); content.append(LO.richText(r.content || ""));
+  const toForm = (e) => { e.preventDefault(); $("#recevoir").scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => $("#name") && $("#name").focus({ preventScroll: true }), 400); };
+  $("#view").replaceChildren(
+    el("section", { class: "sv-hero" }, el("div", { class: "wrap" },
+      LO.crumbs([["Accueil", LO.url.home], ["Ressources gratuites", LO.url.resources], [r.title]]),
+      el("h1", { text: r.title }),
+      r.short ? el("p", { class: "lead", text: r.short }) : null,
+      el("div", { class: "ctas" }, el("a", { class: "btn orange", href: "#recevoir", onclick: toForm, text: "Recevoir gratuitement" })),
+      el("ul", { class: "sv-points" }, ...["Gratuit", "Lien envoyé par email", ...(r.file_label ? [r.file_label] : [])].map((t) => el("li", {}, LO.icon(LO.ICONS.check, 18), t))))),
+    el("section", { class: "block" }, el("div", { class: "wrap" },
+      el("div", { class: "sv-body rs-body" },
+        el("div", {}, r.image_url ? el("div", { class: "rs-cover" }, el("img", { src: r.image_url, alt: r.title })) : null, content),
+        el("aside", { class: "sv-aside" }, form(r, d.consent || "J'accepte que licenceoff.com utilise mon nom et mon email pour m'envoyer cette ressource."))))),
+    (d.others || []).length ? el("section", { class: "block", style: "padding-top:0" }, el("div", { class: "wrap" },
+      el("div", { class: "sec-title" }, el("h2", { text: "Autres ressources gratuites" }), el("a", { href: LO.url.resources, text: "Toutes les ressources →" })),
+      el("div", { class: "rs-grid" }, ...d.others.map((o) => el("a", { class: "rs-card", href: LO.url.resource(o.slug) },
+        el("span", { class: "ph" }, o.image_url ? el("img", { src: o.image_url, alt: "", loading: "lazy" }) : LO.icon(LO.ICONS.download, 44)),
+        el("span", { class: "bd" }, el("h3", { text: o.title }), el("p", { text: o.short || "" }), el("span", { class: "go" }, "Découvrir", LO.icon(LO.ICONS.arrow, 18)))))))) : null,
+  );
+  if (location.hash === "#recevoir") setTimeout(() => $("#recevoir").scrollIntoView(), 50);
+}).catch(notFound);
+</script>
+</body>
+</html>

@@ -33,6 +33,7 @@ const LO = (() => {
     post: (slug) => "/blog/" + enc(slug),
     page: (slug) => "/page/" + enc(slug),
     services: "/services", service: (slug) => "/services/" + enc(slug),
+    resources: "/ressources", resource: (slug) => "/ressources/" + enc(slug),
     search: (q) => "/boutique?q=" + enc(q),
   };
   // le mot après /produit/, /categorie/ ou /blog/ (sinon l'ancien paramètre ?p= ?c= ?a=)
@@ -170,6 +171,9 @@ const LO = (() => {
     check: '<path d="M20 6 9 17l-5-5"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     award: '<circle cx="12" cy="8" r="6"/><path d="M8.2 13.4 7 22l5-3 5 3-1.2-8.6"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    gift: '<path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/>',
+    mail: '<path d="M3 5h18v14H3zM3 6l9 7 9-7"/>',
   };
   const serviceIcon = (name, size = 26) => icon(ICONS[name] && ["chart", "megaphone", "code", "shield"].includes(name) ? ICONS[name] : ICONS.chart, size);
   function header(active) {
@@ -180,6 +184,7 @@ const LO = (() => {
       el("a", { href: url.services, class: active === "services" ? "on" : null, text: "Services" }),
       el("a", { href: url.blog, class: active === "blog" ? "on" : null, text: "Blog" }),
       el("a", { href: url.faq, class: active === "faq" ? "on" : null, text: "FAQ" }),
+      el("span", { id: "navRes", style: "display:contents" }),
       el("span", { id: "navPages", style: "display:contents" }),
       el("a", { href: "https://wa.me/" + WHATSAPP_NUMBER, target: "_blank", rel: "noopener", text: "Contact" }),
     );
@@ -210,7 +215,7 @@ const LO = (() => {
             el("div", { class: "socials" },
               el("a", { class: "so fb", href: FACEBOOK_PAGE, target: "_blank", rel: "noopener", "aria-label": "Notre page Facebook", title: "Suivez-nous sur Facebook" }, brand(BRANDS.fb, 20, "#fff")),
               el("a", { class: "so wa", href: "https://wa.me/" + WHATSAPP_NUMBER, target: "_blank", rel: "noopener", "aria-label": "WhatsApp", title: "Écrivez-nous sur WhatsApp" }, brand(BRANDS.wa, 20, "#fff")))),
-          el("div", {}, el("b", { text: "Boutique" }), el("a", { href: url.shop, text: "Tous les produits" }), el("a", { href: url.cart, text: "Mon panier" }), el("a", { href: url.services, text: "Services sur devis" }), el("a", { href: url.blog, text: "Blog" }), el("a", { href: url.faq, text: "Questions fréquentes" }), el("a", { href: url.privacy, text: "Confidentialité et cookies" }),
+          el("div", {}, el("b", { text: "Boutique" }), el("a", { href: url.shop, text: "Tous les produits" }), el("a", { href: url.cart, text: "Mon panier" }), el("a", { href: url.services, text: "Services sur devis" }), el("span", { id: "footRes", style: "display:contents" }), el("a", { href: url.blog, text: "Blog" }), el("a", { href: url.faq, text: "Questions fréquentes" }), el("a", { href: url.privacy, text: "Confidentialité et cookies" }),
             el("a", { href: "#", text: "Gérer les cookies", onclick: (e) => { e.preventDefault(); cookieBar(true); } })),
           el("div", { id: "footPages", class: "hidden" }, el("b", { text: "Infos" })),
           el("div", {}, el("b", { text: "Aide" }), el("a", { href: "https://wa.me/" + WHATSAPP_NUMBER, target: "_blank", rel: "noopener", text: "WhatsApp : +" + WHATSAPP_NUMBER }),
@@ -232,6 +237,12 @@ const LO = (() => {
     pixelId = d.pixel || ""; gadsId = d.gads || ""; gadsPurchase = d.gads_purchase || ""; loadPixel(); loadGoogle();
     const m = document.getElementById("navPages"), f = document.getElementById("footPages");
     if (m) m.replaceChildren(...(d.menu || []).map((p) => el("a", { href: url.page(p.slug), class: active === "page:" + p.slug ? "on" : null, text: p.title })));
+    // ressources gratuites : liens affichés seulement quand au moins une ressource est publiée
+    if (d.resources) {
+      const r = document.getElementById("navRes"), fr = document.getElementById("footRes");
+      if (r) r.replaceChildren(el("a", { href: url.resources, class: active === "resources" ? "on" : null, text: "Ressources" }));
+      if (fr) fr.replaceChildren(el("a", { href: url.resources, text: "Ressources gratuites" }));
+    }
     if (f && (d.footer || []).length) { f.append(...d.footer.map((p) => el("a", { href: url.page(p.slug), text: p.title }))); f.classList.remove("hidden"); }
   }
   function toast(t) { const e = document.getElementById("toast"); if (!e) return; e.textContent = t; e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => (e.style.display = "none"), 3500); }
