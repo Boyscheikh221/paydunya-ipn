@@ -22,3 +22,6 @@
 .rs-meta svg { flex: none; }
 @media (max-width: 900px) { .rs-body .sv-aside { order: -1; } }
 @media (prefers-reduced-motion: reduce) { .rs-card { transition: none; } .rs-card:hover { transform: none; } }
+.rs-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: -6px 0 18px; }
+.rs-gal a { display: block; border: 1px solid var(--ligne); border-radius: 10px; overflow: hidden; background: #fff; }
+.rs-gal img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }

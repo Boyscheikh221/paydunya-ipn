@@ -6,7 +6,7 @@
 <title>Ressource gratuite — licenceoff.com</title>
 <meta name="theme-color" content="#1E4FB8">
 <meta property="og:image" content="https://www.licenceoff.com/img/partage.jpg">
-<link rel="stylesheet" href="/shop.css?v=39">
+<link rel="stylesheet" href="/shop.css?v=40">
 <link rel="stylesheet" href="/services.css?v=1">
 <link rel="stylesheet" href="/ressources.css?v=1">
 <link rel="icon" type="image/png" sizes="192x192" href="/img/profil-192.png"><link rel="icon" type="image/png" sizes="48x48" href="/img/profil-48.png"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
@@ -15,7 +15,7 @@
 <main id="view">
   <section class="sv-hero"><div class="wrap"><div class="skeleton" style="min-height:160px;opacity:.25"></div></div></section>
 </main>
-<script src="/shop.js?v=39"></script>
+<script src="/shop.js?v=40"></script>
 <script>
 // page d'une ressource gratuite (www.licenceoff.com/ressources/<adresse>) : présentation + formulaire nom / email
 LO.page("resources");
@@ -59,7 +59,6 @@ function form(r, consentText) {
   const name = field("name", "Prénom et nom", el("input", { type: "text", autocomplete: "name", maxlength: "100" }));
   const email = field("email", "Email (pour recevoir le lien)", el("input", { type: "email", autocomplete: "email", inputmode: "email", maxlength: "200", placeholder: "vous@exemple.com" }));
   const consent = el("input", { type: "checkbox", id: "consent", "aria-describedby": "consent-err" });
-  const offers = el("input", { type: "checkbox", id: "offers" });
   const hp = el("input", { type: "text", name: "website", class: "hp", tabindex: "-1", autocomplete: "off", "aria-hidden": "true" });
   const send = el("button", { type: "submit", class: "btn orange block send" }, LO.icon(LO.ICONS.mail, 18), " Recevoir la ressource");
   const msg = el("div", { class: "msg", role: "alert" });
@@ -70,11 +69,10 @@ function form(r, consentText) {
     el("div", { "data-f": "consent" }, el("label", { class: "consent" }, consent,
       el("span", {}, consentText, el("span", { class: "req", "aria-hidden": "true", text: " *" }), " ", el("a", { href: LO.url.privacy, target: "_blank", text: "Confidentialité" }))),
       el("div", { class: "err", id: "consent-err", "aria-live": "polite" })),
-    el("label", { class: "opt" }, offers, el("span", { text: "Facultatif : je veux aussi recevoir vos offres et nouveautés par email (désinscription en un clic)." })),
     hp, send, msg);
   f.addEventListener("submit", async (e) => {
     e.preventDefault(); msg.textContent = "";
-    const payload = { action: "resource_request", resource: r.slug, name: $("#name").value.trim(), email: $("#email").value.trim(), consent: consent.checked, offers: offers.checked, website: hp.value };
+    const payload = { action: "resource_request", resource: r.slug, name: $("#name").value.trim(), email: $("#email").value.trim(), consent: consent.checked, website: hp.value };
     const errs = {};
     if (payload.name.length < 2) errs.name = "Indiquez votre prénom et votre nom.";
     if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(payload.email)) errs.email = "Adresse email invalide.";
@@ -110,10 +108,12 @@ LO.boutique({ action: "resource", slug }).then((d) => {
       el("h1", { text: r.title }),
       r.short ? el("p", { class: "lead", text: r.short }) : null,
       el("div", { class: "ctas" }, el("a", { class: "btn orange", href: "#recevoir", onclick: toForm, text: "Recevoir gratuitement" })),
-      el("ul", { class: "sv-points" }, ...["Gratuit", "Lien envoyé par email", ...(r.file_label ? [r.file_label] : [])].map((t) => el("li", {}, LO.icon(LO.ICONS.check, 18), t))))),
+      el("ul", { class: "sv-points" }, ...["Gratuit", "Lien envoyé par email", ...(r.version ? ["Version " + r.version] : []), ...(r.platform ? [r.platform] : []), ...(r.file_label ? [r.file_label] : [])].map((t) => el("li", {}, LO.icon(LO.ICONS.check, 18), t))))),
     el("section", { class: "block" }, el("div", { class: "wrap" },
       el("div", { class: "sv-body rs-body" },
-        el("div", {}, r.image_url ? el("div", { class: "rs-cover" }, el("img", { src: r.image_url, alt: r.title })) : null, content),
+        el("div", {}, r.image_url ? el("div", { class: "rs-cover" }, el("img", { src: r.image_url, alt: r.title })) : null,
+          (r.gallery || []).length ? el("div", { class: "rs-gal" }, ...r.gallery.map((u, i) => el("a", { href: u, target: "_blank", rel: "noopener", "aria-label": "Voir la photo " + (i + 1) + " en grand" }, el("img", { src: u, alt: r.title + " — photo " + (i + 2), loading: "lazy" })))) : null,
+          content, LO.shareBar(LO.SITE + path, r.title)),
         el("aside", { class: "sv-aside" }, form(r, d.consent || "J'accepte que licenceoff.com utilise mon nom et mon email pour m'envoyer cette ressource."))))),
     (d.others || []).length ? el("section", { class: "block", style: "padding-top:0" }, el("div", { class: "wrap" },
       el("div", { class: "sec-title" }, el("h2", { text: "Autres ressources gratuites" }), el("a", { href: LO.url.resources, text: "Toutes les ressources →" })),

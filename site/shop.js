@@ -174,6 +174,8 @@ const LO = (() => {
     download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
     gift: '<path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/>',
     mail: '<path d="M3 5h18v14H3zM3 6l9 7 9-7"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   };
   const serviceIcon = (name, size = 26) => icon(ICONS[name] && ["chart", "megaphone", "code", "shield"].includes(name) ? ICONS[name] : ICONS.chart, size);
   function header(active) {
@@ -528,8 +530,50 @@ const LO = (() => {
     addEventListener("scroll", upd, { passive: true }); upd();
   }
   // bouton WhatsApp flottant : caché sur le blog (articles et liste), réglable page par page dans l'admin
+  // ---------- bouton « Partager » flottant, sur toutes les pages publiques ----------
+  // Pages privées (commande, compte, parrain, panier, facture) : pas de bouton, leur adresse contient un secret.
+  function shareFloat() {
+    if (/^\/(commande|compte|parrain|panier|facture|dl|admin|desinscription|supprimer-mes-donnees|tv-test)(\/|\.html|$)/.test(location.pathname)) return;
+    const canon = document.querySelector('link[rel="canonical"]');
+    const link = () => { const c = canon && canon.href; return /^https:\/\/www\.licenceoff\.com\//.test(c || "") ? c : SITE + location.pathname; };
+    const title = () => document.title.replace(/\s*[—-]\s*licenceoff\.com\s*$/i, "") || "licenceoff.com";
+    const btn = el("button", { type: "button", class: "share-float", "aria-label": "Partager cette page", "aria-haspopup": "dialog", "aria-expanded": "false" },
+      icon(ICONS.share, 22), el("span", { class: "lbl", text: "Partager" }));
+    let pop = null, off = null;
+    const close = (back = true) => { if (!pop) return; pop.remove(); pop = null; document.removeEventListener("keydown", off, true); btn.setAttribute("aria-expanded", "false"); if (back) btn.focus(); };
+    function open() {
+      const u = encodeURIComponent(link()), t = encodeURIComponent(title() + " : " + link());
+      const copy = el("button", { type: "button", class: "sp copy" }, icon(ICONS.copy, 18), el("span", { text: "Copier le lien" }));
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(link()); toast("Lien copié ✔"); } catch (_) { window.prompt("Copiez ce lien :", link()); }
+        close();
+      });
+      const items = [
+        el("a", { class: "sp fb", href: "https://www.facebook.com/sharer/sharer.php?u=" + u, target: "_blank", rel: "noopener" }, brand(BRANDS.fb, 18, "#fff"), el("span", { text: "Facebook" })),
+        el("a", { class: "sp wa", href: "https://wa.me/?text=" + t, target: "_blank", rel: "noopener" }, brand(BRANDS.wa, 18, "#fff"), el("span", { text: "WhatsApp" })),
+        el("a", { class: "sp mail", href: "mailto:?subject=" + encodeURIComponent(title()) + "&body=" + t }, icon(ICONS.mail, 18), el("span", { text: "Email" })),
+        copy];
+      const x = el("button", { type: "button", class: "sp-x", "aria-label": "Fermer" }, "✕");
+      x.addEventListener("click", () => close());
+      pop = el("div", { class: "share-pop", role: "dialog", "aria-label": "Partager cette page" }, el("b", { text: "Partager cette page" }), x, ...items);
+      document.body.append(pop); btn.setAttribute("aria-expanded", "true");
+      off = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+      document.addEventListener("keydown", off, true);
+      setTimeout(() => items[0].focus(), 0);
+    }
+    btn.addEventListener("click", async () => {
+      if (pop) return close();
+      // téléphone : la fenêtre de partage du système (WhatsApp, Messenger, SMS…) ; sinon notre petit menu
+      if (navigator.share && /Mobi|Android|iPhone/i.test(navigator.userAgent)) {
+        try { await navigator.share({ title: title(), url: link() }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+      }
+      open();
+    });
+    document.addEventListener("click", (e) => { if (pop && !pop.contains(e.target) && !btn.contains(e.target)) close(false); });
+    document.body.append(btn);
+  }
   function waFloat(show) { document.body.classList.toggle("no-wa", !show); }
-  function page(active) { captureSource(); header(active); footer(); waFloat(active !== "blog"); navPages(active); autoCrumbs(); toTop(); hit(); cookieBar(); captureRef(); }
+  function page(active) { captureSource(); header(active); footer(); shareFloat(); waFloat(active !== "blog"); navPages(active); autoCrumbs(); toTop(); hit(); cookieBar(); captureRef(); }
   const DELIVERY_TEXT = {
     key: "Clé de licence envoyée par email dès le paiement confirmé",
     key_file: "Lien de téléchargement par email, puis votre clé une fois l'installation terminée",

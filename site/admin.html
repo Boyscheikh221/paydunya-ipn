@@ -1028,7 +1028,7 @@
 
     <section id="tab-resources" class="hidden">
       <h1>🎁 Ressources gratuites</h1>
-      <p class="small">Guides, modèles, fichiers offerts sur www.licenceoff.com/ressources. Le visiteur donne son nom et son email (et coche la case de consentement) : il reçoit par email un lien de téléchargement personnel, limité dans le temps et en nombre de téléchargements (désactivable dans l'onglet Liens). Son contact arrive dans <b>Clients</b> avec l'étiquette « 🎁 Ressource gratuite ». Un client bloqué ne reçoit rien automatiquement.</p>
+      <p class="small">Guides, modèles, fichiers offerts sur www.licenceoff.com/ressources. Le visiteur donne son nom et son email (et coche la case de consentement) : il reçoit par email un lien de téléchargement personnel, limité dans le temps et en nombre de téléchargements (désactivable dans l'onglet Liens). Le visiteur coche une seule case (envoi de la ressource, recontact et offres) ; chaque email contient un bouton « Supprimer mes données ». Son contact arrive dans <b>Clients</b> avec l'étiquette « 🎁 Ressource gratuite ». Un client bloqué ne reçoit rien automatiquement.</p>
       <div class="subnav" id="reSub" role="tablist" aria-label="Sections des ressources">
         <button data-s="list" class="on">📚 Mes ressources</button><button data-s="signups">👥 Inscrits</button>
       </div>
@@ -1040,6 +1040,8 @@
             <div><label for="reTitle">Titre</label><input id="reTitle" maxlength="150" placeholder="ex : Guide : activer Office 2024 pas à pas"></div>
             <div><label for="reSlug">Adresse (vide = d'après le titre)</label><input id="reSlug" placeholder="ex : guide-activer-office-2024"></div>
             <div><label for="reLabel">Format affiché (facultatif)</label><input id="reLabel" maxlength="60" placeholder="ex : PDF · 12 pages"></div>
+            <div><label for="reVersion">Version (facultatif)</label><input id="reVersion" maxlength="30" placeholder="ex : 1.0"></div>
+            <div><label for="rePlatform">Compatible avec (facultatif)</label><input id="rePlatform" maxlength="80" placeholder="ex : Windows 10/11, Android, Tous appareils"></div>
             <div><label for="reSort">Ordre</label><input id="reSort" type="number" min="0" value="0"></div>
           </div>
           <label for="reShort">Résumé (carte de la liste et Google, 1 à 2 phrases)</label><textarea id="reShort" rows="2" maxlength="300"></textarea>
@@ -1047,6 +1049,8 @@
           <textarea id="reContent" style="min-height:180px" placeholder="Écrivez normalement. Astuces :&#10;## Ce que contient le guide&#10;- un point de liste&#10;**texte en gras**"></textarea>
           <label>Image de couverture (facultatif)</label>
           <div class="bar" style="margin:0"><img id="reImgPrev" class="preview hidden" alt=""><input id="reImgFile" type="file" accept="image/*"><input type="hidden" id="reImg"><button id="reImgDel" class="grey hidden" type="button">Retirer l'image</button><span id="reImgMsg" class="small"></span></div>
+          <label>Autres photos (facultatif, 3 maximum : captures d'écran, aperçu…)</label>
+          <div class="bar" style="margin:0"><span id="reGal"></span><input id="reGalFile" type="file" accept="image/*" multiple><span id="reGalMsg" class="small"></span></div>
           <h3 style="margin:16px 0 4px">📎 Fichier à envoyer</h3>
           <p class="small" style="margin:0 0 6px">Envoyez le fichier (PDF, Excel, Word, ZIP… 50 Mo max) : il est rangé dans un espace <b>privé</b>, jamais public. Ou collez un lien https (Google Drive…) : attention, un lien externe reste utilisable par toute personne qui l'a reçu.</p>
           <div class="bar" style="margin:0"><select id="reFile" class="grow"></select></div>
@@ -4133,7 +4137,21 @@ $("clCsv").addEventListener("click", () => {
 });
 
 // ---------- ressources gratuites (SQL 81) ----------
-let RESOURCES = [], RES_FILES = [], RS_ROWS = [];
+let RESOURCES = [], RES_FILES = [], RS_ROWS = [], RE_GAL = [];
+function renderReGal() {
+  $("reGal").replaceChildren(...RE_GAL.map((u, i) => { const w = el("span"); w.style.cssText = "display:inline-flex;flex-direction:column;align-items:center;gap:2px;margin-right:8px";
+    const im = el("img"); im.src = u; im.alt = ""; im.className = "preview"; const x = el("button", "Retirer", "grey"); x.type = "button"; x.addEventListener("click", () => { RE_GAL.splice(i, 1); renderReGal(); }); w.append(im, x); return w; }));
+}
+$("reGalFile").addEventListener("change", async () => {
+  const files = [...$("reGalFile").files].slice(0, 3 - RE_GAL.length); $("reGalFile").value = "";
+  for (const f of files) {
+    try {
+      $("reGalMsg").textContent = "Envoi…";
+      const j = await toJpeg(f, 1600); const { url, public_url } = await api({ action: "image_upload_url", filename: j.file.name });
+      await putFile(url, j.file); RE_GAL.push(public_url); renderReGal(); $("reGalMsg").textContent = "Photo envoyée ✔ (pensez à enregistrer)";
+    } catch (e) { $("reGalMsg").textContent = errMsg(e); }
+  }
+});
 function reSub(k) {
   document.querySelectorAll("#reSub button").forEach((b) => b.classList.toggle("on", b.dataset.s === k));
   document.querySelectorAll("#tab-resources .sub").forEach((d) => d.classList.toggle("hidden", d.dataset.sub !== k));
@@ -4157,14 +4175,15 @@ function fillReFiles(keep) {
 }
 function reReset() {
   $("reId").value = ""; $("reTitleH").textContent = "Nouvelle ressource";
-  for (const id of ["reTitle", "reSlug", "reLabel", "reShort", "reContent", "reImg", "reLink", "reSeoT", "reSeoD"]) $(id).value = "";
+  for (const id of ["reTitle", "reSlug", "reLabel", "reVersion", "rePlatform", "reShort", "reContent", "reImg", "reLink", "reSeoT", "reSeoD"]) $(id).value = "";
+  RE_GAL = []; renderReGal();
   $("reSort").value = "0"; $("reDays").value = "3"; $("reMax").value = "3"; $("rePub").value = "0"; $("reFile").value = "";
   $("reImgPrev").classList.add("hidden"); $("reImgDel").classList.add("hidden"); $("reMsg").textContent = ""; $("reImgMsg").textContent = ""; $("reUpMsg").textContent = "";
 }
 function reEdit(x) {
   reReset();
   $("reId").value = x.id; $("reTitleH").textContent = "Modifier : " + x.title;
-  $("reTitle").value = x.title || ""; $("reSlug").value = x.slug || ""; $("reLabel").value = x.file_label || ""; $("reSort").value = x.sort || 0;
+  $("reTitle").value = x.title || ""; $("reSlug").value = x.slug || ""; $("reLabel").value = x.file_label || ""; $("reVersion").value = x.version || ""; $("rePlatform").value = x.platform || ""; RE_GAL = [...(x.gallery || [])]; renderReGal(); $("reSort").value = x.sort || 0;
   $("reShort").value = x.short || ""; $("reContent").value = x.content || ""; $("reImg").value = x.image_url || "";
   $("reDays").value = x.link_days || 3; $("reMax").value = x.max_downloads || 3; $("rePub").value = x.published ? "1" : "0";
   $("reSeoT").value = x.seo_title || ""; $("reSeoD").value = x.seo_description || "";
@@ -4211,6 +4230,7 @@ $("reSave").addEventListener("click", async () => {
   const link = $("reLink").value.trim();
   const payload = { action: "resource_save", id: $("reId").value || undefined, title: $("reTitle").value.trim(), slug: $("reSlug").value.trim(),
     short: $("reShort").value, content: $("reContent").value, image_url: $("reImg").value, file_path: link || $("reFile").value, file_label: $("reLabel").value,
+    version: $("reVersion").value, platform: $("rePlatform").value, gallery: RE_GAL,
     link_days: Number($("reDays").value), max_downloads: Number($("reMax").value), published: $("rePub").value === "1", sort: Number($("reSort").value),
     seo_title: $("reSeoT").value, seo_description: $("reSeoD").value };
   if (link && !/^https:\/\/\S+$/i.test(link)) { $("reMsg").textContent = ERR.fichier_invalide; return; }

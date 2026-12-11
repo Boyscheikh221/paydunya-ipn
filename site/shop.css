@@ -256,6 +256,19 @@ footer.site .socials a.so { display: grid; place-items: center; width: 38px; hei
 .to-top:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 @media print { .to-top { display: none; } }
 body.no-wa .wa-float { display: none; }
+/* bouton Partager flottant (en bas à gauche, WhatsApp est à droite) */
+.share-float { position: fixed; left: 16px; bottom: 16px; z-index: 30; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; min-width: 48px; padding: 0 16px 0 14px; border-radius: 999px; border: 0; background: var(--bleu); color: #fff; font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.22); transition: transform .15s, box-shadow .15s; }
+.share-float:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0,0,0,.26); }
+.share-float:focus-visible, .share-pop .sp:focus-visible, .share-pop .sp-x:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+.share-pop { position: fixed; left: 16px; bottom: 76px; z-index: 45; width: min(300px, calc(100vw - 32px)); background: #fff; color: var(--nuit); border: 1px solid var(--ligne); border-radius: 16px; padding: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.28); display: grid; gap: 8px; }
+.share-pop > b { font-size: 15px; padding-right: 36px; }
+.share-pop .sp-x { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; background: none; font-size: 18px; color: var(--gris); cursor: pointer; border-radius: 10px; }
+.share-pop .sp { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 0; font: inherit; font-weight: 700; font-size: 15px; text-decoration: none; color: #fff; cursor: pointer; text-align: left; }
+.share-pop .sp.fb { background: #1877f2; } .share-pop .sp.wa { background: #25d366; }
+.share-pop .sp.mail, .share-pop .sp.copy { background: var(--ciel); color: var(--bleu); }
+body.has-buybar .share-float { bottom: 84px; } body.has-buybar .share-pop { bottom: 144px; }
+@media (max-width: 640px) { .share-float { left: 12px; bottom: 12px; padding: 0; width: 48px; justify-content: center; } .share-float .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .share-pop { left: 12px; bottom: 70px; } }
+@media (prefers-reduced-motion: reduce) { .share-float { transition: none; } .share-float:hover { transform: none; } }
 body.no-wa .to-top { bottom: 20px; }
 /* programme de fidélité */
 .pts-box { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #F0FDF4; border: 1px solid #BBF7D0; }

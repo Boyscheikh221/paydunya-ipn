@@ -884,8 +884,8 @@ async function serviceRequest(req: Request, body: any): Promise<Response> {
 // ================= Ressources gratuites (SQL 81) : nom + email → lien de téléchargement par email =================
 // Le lien est un lien de téléchargement comme ceux des logiciels (table downloads, page /dl) :
 // personnel, limité dans le temps et en nombre de téléchargements, révocable dans l'admin (onglet Liens).
-const RESOURCE_LIST_FIELDS = "id, slug, title, short, image_url, file_label, sort";
-const RES_CONSENT = "J'accepte que licenceoff.com utilise mon nom et mon email pour m'envoyer cette ressource et me recontacter au sujet de nos produits et services. Je peux demander la suppression de mes données à tout moment.";
+const RESOURCE_LIST_FIELDS = "id, slug, title, short, image_url, gallery, version, platform, file_label, sort";
+const RES_CONSENT = "J'accepte que licenceoff.com utilise mon nom et mon email pour m'envoyer cette ressource, puis me recontacter et m'envoyer ses offres et nouveautés. Je peux me désinscrire ou demander la suppression de mes données à tout moment, en un clic depuis chaque email.";
 // deno-lint-ignore no-explicit-any
 async function resourceRequest(req: Request, body: any): Promise<Response> {
   // piège à robots : champ caché que seuls les robots remplissent
@@ -911,7 +911,7 @@ async function resourceRequest(req: Request, body: any): Promise<Response> {
   const { data: mine } = await db.from("resource_signups").select("resource_id").eq("email", email).gte("created_at", dayAgo).limit(20);
   if ((mine ?? []).length >= 5) return json({ error: "trop_de_demandes" }, 429);
   if ((mine ?? []).filter((m) => m.resource_id === rs.id).length >= 2) return json({ error: "deja_envoye" }, 429);
-  const offers = body.offers === true;
+  const offers = true; // case unique : le consentement couvre l'envoi de la ressource, le recontact et nos offres
   const base = { resource_id: rs.id, resource_title: rs.title, name, email, offers_optin: offers, consent_text: RES_CONSENT, ip, user_agent: str(req.headers.get("user-agent"), 300) || null };
   // client bloqué (Clients > 🚩) : rien n'est envoyé automatiquement, c'est l'équipe qui décide
   const { data: flag } = await db.from("customer_flags").select("level").eq("email", email).maybeSingle();
@@ -931,6 +931,8 @@ async function resourceRequest(req: Request, body: any): Promise<Response> {
   const { site, wa } = siteCtx();
   const link = site + "/dl?t=" + encodeURIComponent(token);
   const validity = "Ce lien est personnel : il est valable " + days + " jour" + (days > 1 ? "s" : "") + ", pour " + max + " téléchargement" + (max > 1 ? "s" : "") + ".";
+  const { data: su } = await db.from("resource_signups").insert({ ...base, status: "sent", download_id: dl.id }).select("id, erase_token").single();
+  const eraseLink = su ? site + "/supprimer-mes-donnees?t=" + encodeURIComponent(su.erase_token) : "";
   const sent = await resendSend(email, {
     subject: "Votre ressource gratuite : " + rs.title,
     html: wrapHtml(`<p style="margin:0 0 12px">${esc(hello(name))}</p>
@@ -938,12 +940,12 @@ async function resourceRequest(req: Request, body: any): Promise<Response> {
 ${buttonHtml(link, "Télécharger la ressource")}
 <p style="margin:0 0 12px;font-size:13px;color:#5b6b86;text-align:center">${esc(validity)} Après ce délai, vous pouvez la redemander sur <a href="${esc(site)}/ressources/${esc(encodeURIComponent(rs.slug))}" style="color:${EM.B}">notre site</a>.</p>
 <p style="margin:16px 0 12px">Une question, ou besoin d'une licence Windows ou Office ? Nous vous répondons sur WhatsApp.</p>${waButtonHtml(wa)}
-<p style="margin:12px 0 0;font-size:12px;color:#8a97ad">Vous recevez cet email parce que vous avez demandé cette ressource sur licenceoff.com. Si ce n'est pas vous, ignorez simplement cet email.</p>`),
+<p style="margin:12px 0 0;font-size:12px;color:#8a97ad">Vous recevez cet email parce que vous avez demandé cette ressource sur licenceoff.com. Si ce n'est pas vous, ignorez simplement cet email.</p>${eraseLink ? `<p style="margin:10px 0 0;font-size:12px;color:#8a97ad"><a href="${esc(eraseLink)}" style="color:#8a97ad">Supprimer mes données</a> (nous supprimons votre contact de notre base, sur confirmation).</p>` : ""}`),
     text: hello(name) + "\n\nMerci pour votre intérêt. Voici votre ressource gratuite : " + rs.title + "\n\nTélécharger : " + link + "\n" + validity +
-      "\n\nUne question ? WhatsApp : https://wa.me/" + wa + "\n\nVous recevez cet email parce que vous avez demandé cette ressource sur licenceoff.com." + footerText(),
+      "\n\nUne question ? WhatsApp : https://wa.me/" + wa + "\n\nVous recevez cet email parce que vous avez demandé cette ressource sur licenceoff.com." + (eraseLink ? "\nSupprimer mes données : " + eraseLink : "") + footerText(),
     headers: { "X-Entity-Ref-ID": "RES-" + String(dl.id).slice(0, 8) },
   }).catch(() => ({ ok: false }));
-  await db.from("resource_signups").insert({ ...base, status: sent?.ok ? "sent" : "failed", download_id: dl.id });
+  if (su && !sent?.ok) await db.from("resource_signups").update({ status: "failed" }).eq("id", su.id);
   if (offers) await setMarketing(email, true, "ressource").catch(() => null);
   await logEvent(sent?.ok ? "info" : "error", "ressources", "Ressource « " + rs.title + " » demandée par " + name + " <" + email + ">" + (sent?.ok ? "" : " — email NON envoyé"));
   if (!sent?.ok) return json({ error: "email_non_envoye" }, 502);
@@ -1258,6 +1260,27 @@ async function handle(req: Request): Promise<Response> {
       return json({ resource: pub, others: (others ?? []).map(({ id: _x, ...o }) => o), consent: RES_CONSENT });
     }
     case "resource_request": return resourceRequest(req, body);
+    // ---------- « Supprimer mes données » (lien dans les emails) : confirmation puis effacement du contact ----------
+    case "erase_info": {
+      const t = str(body.t, 80);
+      const { data } = t ? await db.from("resource_signups").select("email").eq("erase_token", t).maybeSingle() : { data: null };
+      if (!data) return json({ error: "not_found" }, 404);
+      return json({ ok: true, email: maskEmail(data.email) });
+    }
+    case "erase_confirm": {
+      const t = str(body.t, 80);
+      const { data } = t ? await db.from("resource_signups").select("email").eq("erase_token", t).maybeSingle() : { data: null };
+      if (!data) return json({ error: "not_found" }, 404);
+      const email = String(data.email).toLowerCase();
+      await db.from("downloads").update({ status: "revoked", revoked_at: new Date().toISOString(), revoked_reason: "admin" }).eq("email", email).not("resource_id", "is", null);
+      await db.from("resource_signups").delete().eq("email", email);
+      await db.from("marketing_contacts").delete().eq("email", email);
+      // fiche client / compte : supprimée seulement s'il n'y a aucune commande (les commandes sont gardées pour la comptabilité)
+      const { count: nOrders } = await db.from("orders").select("id", { count: "exact", head: true }).eq("email", email);
+      if (!nOrders) await db.from("customers").delete().eq("email", email);
+      await logEvent("info", "ressources", "Données supprimées à la demande du contact (lien dans l'email)", { email: maskEmail(email), commandes_gardees: nOrders ?? 0 });
+      return json({ ok: true, kept_orders: (nOrders ?? 0) > 0 });
+    }
 
     case "post": {
       const { data } = await db.from("posts").select("slug, title, excerpt, content, cover_url, cover_video, published_at, updated_at, views, rubrique_id, show_whatsapp")

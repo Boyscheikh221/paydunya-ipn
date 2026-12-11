@@ -2573,6 +2573,8 @@ ${q.valid_until ? `<p style="margin:0 0 12px">Ce devis est valable jusqu'au ${es
         const row = {
           title, slug, short: str(body.short, 300) || null, content: str(body.content, 20000) || null,
           image_url: /^https:\/\/\S+$/i.test(img) ? img : null, file_path, file_label: str(body.file_label, 60) || null,
+          version: str(body.version, 30) || null, platform: str(body.platform, 80) || null,
+          gallery: (Array.isArray(body.gallery) ? body.gallery : []).map((u: unknown) => str(u, 500)).filter((u: string) => /^https:\/\/\S+$/i.test(u)).slice(0, 3),
           link_days: clamp(Math.floor(Number(body.link_days) || 3), 1, 30), max_downloads: clamp(Math.floor(Number(body.max_downloads) || 3), 1, 10),
           published, sort: clamp(Math.floor(Number(body.sort) || 0), 0, 999),
           seo_title: str(body.seo_title, 120) || null, seo_description: str(body.seo_description, 320) || null, updated_at: new Date().toISOString(),

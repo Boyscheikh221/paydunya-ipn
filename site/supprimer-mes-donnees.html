@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Supprimer mes données — licenceoff.com</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/img/profil-192.png"><link rel="icon" type="image/png" sizes="48x48" href="/img/profil-48.png"><link rel="icon" href="/favicon.ico" sizes="any">
+<style>
+  body { margin:0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; background:#FBF7EE; color:#0F2A6B; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .card { background:#fff; max-width:460px; width:100%; border-radius:16px; padding:28px 24px; box-shadow:0 6px 24px rgba(16,42,67,.12); text-align:center; }
+  .logo { font-size:26px; font-weight:800; color:#1E4FB8; } .logo span { color:#F5A21B; }
+  p { line-height:1.55; } a { color:#1E4FB8; font-weight:700; }
+  button { background:#b91c1c; color:#fff; border:0; border-radius:10px; padding:14px 22px; font-size:16px; font-weight:700; cursor:pointer; width:100%; min-height:48px; }
+  button:disabled { opacity:.55; cursor:not-allowed; }
+  button:focus-visible, a:focus-visible { outline:3px solid #F5A21B; outline-offset:2px; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="logo">licence<span>off</span><small>.com</small></div>
+  <h1 id="t" style="font-size:20px">Un instant…</h1>
+  <p id="m"></p>
+  <div id="act"></div>
+  <p><a href="/">Retour au site</a></p>
+</main>
+<script>
+const API = "https://vnzpxfoeiixiqxkhdnik.supabase.co/functions/v1/boutique";
+const t = new URLSearchParams(location.search).get("t") || "";
+const T = document.getElementById("t"), M = document.getElementById("m"), A = document.getElementById("act");
+const call = (action) => fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, t }) }).then((r) => r.json());
+function bad() { T.textContent = "Lien invalide ou déjà utilisé"; M.textContent = "Si vos données sont déjà supprimées, il n'y a rien d'autre à faire. Sinon, écrivez-nous à contact@licenceoff.com et nous les supprimons."; A.replaceChildren(); }
+(async () => {
+  try {
+    const d = await call("erase_info"); if (!d.ok) throw 0;
+    T.textContent = "Supprimer mes données ?";
+    M.textContent = "Nous allons supprimer le contact " + d.email + " de notre base : demandes de ressources, inscription à nos offres et fiche contact. Cette action est définitive. Les commandes déjà passées sont gardées pour la comptabilité.";
+    const b = document.createElement("button"); b.textContent = "Oui, supprimer mes données";
+    b.addEventListener("click", async () => {
+      b.disabled = true; b.textContent = "Suppression…";
+      try {
+        const r = await call("erase_confirm"); if (!r.ok) throw 0;
+        T.textContent = "Vos données sont supprimées ✔";
+        M.textContent = "Nous ne gardons plus ce contact et ne vous écrirons plus." + (r.kept_orders ? " Vos commandes passées restent enregistrées pour la comptabilité." : "");
+        A.replaceChildren();
+      } catch (_) { b.disabled = false; b.textContent = "Oui, supprimer mes données"; M.textContent = "La suppression n'a pas marché. Réessayez, ou écrivez-nous à contact@licenceoff.com."; }
+    });
+    A.replaceChildren(b);
+  } catch (_) { bad(); }
+})();
+</script>
+</body>
+</html>

@@ -19,6 +19,9 @@ create table if not exists public.resources (
   short           text,                                  -- résumé (carte de la liste, Google)
   content         text,                                  -- texte de la fiche (petit Markdown, comme les pages)
   image_url       text,                                  -- image de couverture (espace public product-images)
+  gallery         text[] not null default '{}',          -- jusqu'à 3 autres photos (comme une fiche produit)
+  version         text,                                  -- ex. « 1.2 » (logiciel gratuit)
+  platform        text,                                  -- ex. « Windows 10/11 », « Android », « Tous appareils »
   file_path       text,                                  -- fichier dans l'espace privé « ressources », ou lien https
   file_label      text,                                  -- ex. « PDF · 12 pages », affiché sur la fiche
   link_days       int  not null default 3  check (link_days between 1 and 30),       -- durée du lien envoyé
@@ -40,10 +43,11 @@ create table if not exists public.resource_signups (
   resource_title text not null,
   name           text not null,
   email          text not null,
-  offers_optin   boolean not null default false,          -- case facultative « recevoir nos offres »
+  offers_optin   boolean not null default false,          -- vrai : la case unique couvre aussi nos offres (désinscription / suppression en un clic)
   consent_text   text,                                    -- texte exact de la case cochée (preuve du consentement)
   status         text not null default 'sent' check (status in ('sent','failed','blocked')),
   download_id    uuid,
+  erase_token    text unique not null default replace(gen_random_uuid()::text, '-', ''), -- bouton « Supprimer mes données » des emails
   ip             text,
   user_agent     text,
   created_at     timestamptz not null default now()
