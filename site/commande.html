@@ -73,7 +73,7 @@ async function startPay(btn, msg) {
 }
 
 // bouton « Télécharger » (lien à usage unique, recliquable 30 min)
-function dlBlock(body, dl, label, withNote = true) {
+function dlBlock(body, dl, label, withNote = true, itemId = "") {
   if (dl.state === "locked") { // vente manuelle : le lien est activé par notre équipe
     body.append(el("button", { class: "btn block", disabled: true, style: "margin-top:10px;opacity:.6;cursor:not-allowed", text: "🔒 " + label }),
       el("p", { class: "note", text: "Ce lien de téléchargement est activé par notre équipe très vite. Nous vous prévenons par email, puis le bouton devient cliquable ici." }));
@@ -90,7 +90,20 @@ function dlBlock(body, dl, label, withNote = true) {
     body.append(b);
     if (withNote) body.append(el("p", { class: "note", text: "Le lien de téléchargement ne fonctionne qu'une seule fois. Lancez-le depuis l'ordinateur où vous installez le logiciel. Le téléchargement ne démarre pas ou s'arrête ? Recliquez sur le bouton : c'est possible pendant 30 minutes. Si Windows ou l'antivirus affiche un avertissement, choisissez « Conserver » puis « Exécuter quand même » : le fichier est le programme d'installation officiel." }));
   } else {
-    body.append(el("p", { class: "note", text: (label.startsWith("Télécharger ") && label !== "Télécharger le logiciel" ? label.slice(12) + " : l" : "L") + "ien de téléchargement déjà utilisé ou expiré. Écrivez-nous pour en recevoir un nouveau." }));
+    const nm = (label.startsWith("Télécharger ") && label !== "Télécharger le logiciel" ? label.slice(12) + " : l" : "L");
+    if (dl.can_renew && itemId) { // lien expiré ou déjà utilisé : le client en redemande un lui-même (2 fois au maximum, vérifié côté serveur)
+      const msg = el("p", { class: "note", text: nm + "ien de téléchargement expiré ou déjà utilisé. Vous pouvez en obtenir un nouveau gratuitement." });
+      const b = el("button", { class: "btn block", style: "margin-top:10px", text: "🔄 Obtenir un nouveau lien" });
+      b.addEventListener("click", async () => {
+        b.disabled = true; b.textContent = "Création du lien…";
+        try {
+          const d = await LO.boutique({ action: "renew_link", o: token, i: itemId, p: dl.pid || "" });
+          if (d.ok) { load(); return; }
+          b.remove(); msg.textContent = d.reason === "limit" ? "Vous avez déjà demandé de nouveaux liens plusieurs fois. Écrivez-nous sur WhatsApp : nous vous aidons tout de suite." : d.reason === "still_valid" ? "Votre lien est encore valable : actualisez la page." : "Ce lien doit être renouvelé par notre équipe. Écrivez-nous sur WhatsApp.";
+        } catch (_) { b.disabled = false; b.textContent = "Erreur, réessayer"; }
+      });
+      body.append(msg, b);
+    } else body.append(el("p", { class: "note", text: nm + "ien de téléchargement indisponible (utilisé, expiré ou désactivé). Écrivez-nous pour en recevoir un nouveau." }));
   }
 }
 
@@ -146,7 +159,7 @@ function itemBlock(i) {
   }
   if (i.keys_hidden || i.download?.state === "need_name") {
     body.append(el("p", { class: "note", style: "margin-top:8px;font-weight:700", text: "🔒 " + (i.keys_hidden ? "Votre clé est prête" : "Votre logiciel est prêt") + " : indiquez votre nom ci-dessus pour l'afficher." }));
-  } else if (i.download) dlBlock(body, i.download, "Télécharger le logiciel");
+  } else if (i.download) dlBlock(body, i.download, "Télécharger le logiciel", true, i.id);
   // produit d'exception : lien du logiciel envoyé à la main par l'équipe
   if (i.manual_link) {
     body.append(el("a", { class: "btn block", style: "margin-top:10px", href: i.manual_link, target: "_blank", rel: "noopener", text: "⬇ Télécharger le logiciel" }));
@@ -159,7 +172,7 @@ function itemBlock(i) {
   if (packDl.some((d) => d.state === "need_name")) {
     if (!i.keys_hidden) body.append(el("p", { class: "note", style: "margin-top:8px;font-weight:700", text: "🔒 Vos logiciels sont prêts : indiquez votre nom ci-dessus pour les afficher." }));
   } else {
-    packDl.forEach((d) => dlBlock(body, d, "Télécharger " + (d.name || "le logiciel"), false));
+    packDl.forEach((d) => dlBlock(body, d, "Télécharger " + (d.name || "le logiciel"), false, i.id));
     if (packDl.some((d) => d.state === "ready")) body.append(el("p", { class: "note", text: "Chaque lien de téléchargement ne fonctionne qu'une seule fois. Lancez-le depuis l'ordinateur où vous installez le logiciel. Le téléchargement ne démarre pas ou s'arrête ? Recliquez sur le bouton : c'est possible pendant 30 minutes. Si Windows ou l'antivirus affiche un avertissement, choisissez « Conserver » puis « Exécuter quand même » : c'est le programme d'installation officiel." }));
   }
   // Windows 10 / 11 : déjà installé sur la plupart des PC, on ne parle pas d'« installation terminée »

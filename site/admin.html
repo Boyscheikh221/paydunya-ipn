@@ -1039,7 +1039,7 @@
     <!-- ===== Liens ===== -->
     <section id="tab-links" class="hidden">
       <h1>Liens de téléchargement</h1>
-      <p class="small">Chaque lien ne fonctionne qu'une seule fois. Pour un client qui doit réinstaller, utilisez « Nouveau lien » dans Commandes.</p>
+      <p class="small">Chaque lien est valable 7 jours pour 1 téléchargement (30 minutes pour recliquer si ça coupe). Le client peut en redemander 2 fois lui-même. Pour révoquer, prolonger ou renouveler un lien précis, ouvrez la commande dans Commandes.</p>
       <div class="box"><div class="bar"><button id="lRefresh" class="grey">Actualiser</button></div>
         <div class="tablewrap"><table><thead><tr><th>Client</th><th>Commande</th><th>Statut</th><th>Utilisé</th><th>Expire</th><th>Actions</th></tr></thead><tbody id="lRows"></tbody></table></div>
       </div>
@@ -1159,6 +1159,7 @@ const STOCK_TYPES = ["key", "key_file", "stock"];
 let stock = []; // stock de clés par produit (rempli par le tableau de bord)
 const METHOD = { whatsapp: "💬 WhatsApp", wave: "Wave", orange_money: "Orange Money", free_money: "Free Money", especes: "Espèces", paydunya: "PayDunya", manuel: "Transfert manuel", autre: "Autre" };
 const ERR = {
+  lien_non_actif: "Ce lien est révoqué ou verrouillé : réactivez-le ou déverrouillez-le d'abord.",
   sql_69_manquant: "Il manque le fichier SQL 69 dans Supabase (types des contacts). Lancez-le une fois dans Supabase > SQL Editor.", type_inconnu: "Type de contact inconnu.",
   points_invalides: "Nombre de points invalide (entre -100000 et 100000, sans 0).",
   pack_invalide: "Pack invalide : choisissez des produits livrés avec une clé ou des identifiants (pas un autre pack).", paiement_non_valide: "Validez d'abord le paiement de la commande avant de libérer une clé.", rien_a_expedier: "Aucun produit physique à expédier dans cette commande.", produit_vendu: "Ce produit a déjà été vendu : il ne peut pas être supprimé (l'historique des commandes en a besoin). Laissez-le en brouillon, il reste caché du site.", produit_publie: "Repassez d'abord le produit en brouillon avant de le supprimer.", produit_source: "D'autres produits prennent leurs clés dans le stock de celui-ci : changez-les d'abord.", lien_invalide: "Le lien doit commencer par https://", commande_annulee: "Cette commande est annulée.", pas_de_produit_physique: "Cette commande n'a pas de produit physique.", pas_dans_le_pack: "Ce produit ne fait pas partie du pack.", deja_livre: "Cet article est déjà livré.", stock_source_invalide: "Stock commun impossible : choisissez un produit avec son propre stock de clés (pas un pack, ni un produit qui prend déjà ses clés ailleurs).", pack_sans_stock: "Un pack n'a pas de stock propre : ajoutez les clés dans le stock de chaque produit du pack.",
@@ -1873,6 +1874,43 @@ function autoFillClient(emailId, nameId, phoneId) {
 autoFillClient("mEmail", "mName", "mPhone");
 autoFillClient("nEmail", "nName", "nPhone");
 
+// Liens de téléchargement d'un article : état, téléchargements, expiration + révoquer / réactiver / prolonger / renouveler
+function linkLines(o, i, box, acts, reload) {
+  const byProd = {};
+  for (const d of (i.downloads || []).slice().sort((a, b) => b.created_at.localeCompare(a.created_at))) if (!byProd[d.product_id || ""]) byProd[d.product_id || ""] = d;
+  const live = o.status !== "cancelled" && i.status !== "cancelled";
+  for (const d of Object.values(byProd)) {
+    const st = linkState(d), name = d.product_id && d.product_id !== i.product_id && d.products?.name ? " (" + d.products.name + ")" : "";
+    const grace = d.last_download_at && Date.now() - new Date(d.last_download_at).getTime() < 30 * 60_000;
+    box.append(el("br"), el("span", "🔗 Lien" + name + " : ", "small"), tag(st),
+      el("span", " · " + d.download_count + "/" + d.max_downloads + " téléchargement" + (d.max_downloads > 1 ? "s" : "") + " · expire " + dt(d.expires_at) + (d.status === "revoked" && d.revoked_reason === "admin" ? " · révoqué par vous" : "") + (d.created_by === "client" ? " · redemandé par le client" : ""), "small"));
+    if (!live || st === "link_locked") continue;
+    if (d.status === "active") {
+      acts.append(btn("🚫 Révoquer le lien" + name, "red", async () => {
+        if (!await uiConfirm("Révoquer le lien de téléchargement" + name + " de « " + i.product_name + " » ?\n\nIl ne marchera plus du tout, et le client ne pourra PAS en redemander un tout seul (il devra vous écrire). Vous pourrez le réactiver.")) return;
+        await run({ action: "set_status", id: d.id, status: "revoked" }, "Lien révoqué ✔", reload)();
+      }));
+      acts.append(btn("⏳ Prolonger" + name, "grey", async () => {
+        const v = await uiPrompt("Prolonger le lien" + name + " de combien de jours ? (1 à 90)\n" + (d.download_count >= d.max_downloads && !grace ? "Il est déjà utilisé : 1 téléchargement de plus sera autorisé." : "Le nombre de téléchargements ne change pas."), "7");
+        if (v === null || v === undefined || v === "") return;
+        const days = Math.max(1, Math.min(90, parseInt(v, 10) || 0));
+        if (!days) return;
+        await run({ action: "extend", id: d.id, days, more: d.download_count >= d.max_downloads && !grace ? 1 : 0 }, "Lien prolongé ✔", reload)();
+      }));
+      if (name && (st === "used" || st === "expired")) acts.append(btn("🔄 Nouveau lien" + name, "org", async () => {
+        if (!await uiConfirm("Créer un nouveau lien de téléchargement" + name + " pour " + (o.customer_name || o.email) + " ?\n(7 jours, 1 téléchargement)")) return;
+        await run({ action: "item_new_link", id: i.id, product_id: d.product_id }, "Nouveau lien créé ✔", reload)();
+      }));
+    } else if (d.status === "revoked" && d.revoked_reason === "admin") {
+      acts.append(btn("✅ Réactiver le lien" + name, "green", run({ action: "set_status", id: d.id, status: "active" }, "Lien réactivé ✔", reload)));
+    }
+  }
+  if (live && i.manual_link_url) acts.append(btn("🚫 Retirer le lien envoyé à la main", "red", async () => {
+    if (!await uiConfirm("Retirer le lien envoyé à la main pour « " + i.product_name + " » ?\nIl disparaît de la page du client (le lien d'origine, lui, reste valable chez le fournisseur). Vous pourrez en renvoyer un autre.")) return;
+    await run({ action: "item_clear_link", id: i.id }, "Lien retiré ✔", reload)();
+  }));
+}
+
 async function renewLink(o, i, reload) {
   if (!await uiConfirm("Renouveler le lien de téléchargement de « " + i.product_name + " » pour " + o.customer_name + " ?\n\nLe client garde le même lien que dans son email : il marchera de nouveau une fois. Aucune nouvelle commande n'est créée.")) return;
   try { await api({ action: "item_new_link", id: i.id }); } catch (e) { toast(errMsg(e)); return; }
@@ -2027,9 +2065,8 @@ async function loadOrders() {
         // 🔁 le client revient (ex. Office plus activé après des mois) : nouvelle clé à la place de celle-ci
         k.id && !["pending", "cancelled"].includes(o.status) && i.status !== "cancelled" ? replaceKeyBtn(o, i, k, reload) : "");
       for (const r of replacements[i.id] || []) box.append(el("br"), el("span", "🔁 Clé remplacée le " + dt(r.created_at) + (r.reason ? " (" + r.reason + ")" : "") + " · ancienne : " + mask(r.old_key_value) + (r.source === "paste" ? " · nouvelle collée" : " · nouvelle du stock") + (r.emailed ? " · ✉ envoyée" : " · pas d'email"), "small repl-line"));
-      const ls = (i.downloads || []).sort((a, b) => b.created_at.localeCompare(a.created_at));
-      if (ls[0]) box.append(el("br"), el("span", "Lien : ", "small"), tag(linkState(ls[0])));
       const acts = el("div", null, "acts"); acts.style.marginTop = "4px";
+      linkLines(o, i, box, acts, reload);
       if (i.claim_requested_at && i.status !== "delivered") box.append(el("br"), el("span", "📩 Le client a fini l'installation et demande sa clé", "small"));
       // pack : libérer les clés une à une (chaque produit du pack a son bouton)
       const packP = products.find((x) => x.id === i.product_id);
@@ -3832,7 +3869,8 @@ async function loadLinks() {
     const acts = el("div", null, "acts");
     if (st === "active") acts.append(btn("Copier", "grey", () => copy(DL_PAGE + "?t=" + l.token, "Lien copié ✔")));
     if (l.status === "active" && st !== "used") acts.append(btn("Désactiver", "red", run({ action: "set_status", id: l.id, status: "revoked" }, "Lien désactivé", reload)));
-    if (st === "expired") acts.append(btn("+7 jours", "grey", run({ action: "extend", id: l.id, days: 7 }, "Prolongé", reload)));
+    if (l.status === "active") acts.append(btn("+7 jours" + (st === "used" ? " + 1 téléchargement" : ""), "grey", run({ action: "extend", id: l.id, days: 7, more: st === "used" ? 1 : 0 }, "Prolongé", reload)));
+    if (l.status === "revoked" && l.revoked_reason === "admin") acts.append(btn("Réactiver", "green", run({ action: "set_status", id: l.id, status: "active" }, "Lien réactivé", reload)));
     return tr(td(el("strong", l.email), el("br"), el("span", l.products?.name || "", "small")), td(l.orders?.ref || l.note || "—"), td(tag(st)),
       td(l.download_count + " / " + l.max_downloads), td(dt(l.expires_at)), td(acts));
   }));

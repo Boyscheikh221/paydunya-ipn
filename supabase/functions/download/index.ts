@@ -101,7 +101,7 @@ async function handle(req: Request): Promise<Response> {
   // Lien externe (Google Drive, site de l'éditeur…) : on le donne tel quel, le lien licenceoff reste à usage unique
   if (/^https:\/\//i.test(file)) { await logEvent("info", "telechargement", "Téléchargement de « " + productName + " » (lien externe)"); return json({ ok: true, url: file }); }
 
-  // Adresse du fichier valable 60 secondes seulement
+  // Adresse du fichier valable 10 minutes seulement (le téléchargement doit démarrer pendant ce temps)
   const { data: signed, error: e2 } = await db.storage
     .from(BUCKET)
     .createSignedUrl(file, 600, { download: file.split("/").pop() });

@@ -1220,7 +1220,7 @@ Deno.serve(async (req) => {
       // ================= Commandes =================
       case "orders_list": {
         let q = db.from("orders")
-          .select("*, order_items(id, product_id, product_name, delivery_type, unit_price, quantity, status, created_at, claim_requested_at, manual_link_url, manual_link_sent_at, license_keys(id, key_value, note, added_at, sent_at, product_id, source_key_id, products(name)), downloads(token, status, download_count, max_downloads, expires_at, created_at, product_id, products(name)))")
+          .select("*, order_items(id, product_id, product_name, delivery_type, unit_price, quantity, status, created_at, claim_requested_at, manual_link_url, manual_link_sent_at, license_keys(id, key_value, note, added_at, sent_at, product_id, source_key_id, products(name)), downloads(id, token, status, download_count, max_downloads, expires_at, created_at, last_download_at, revoked_reason, created_by, product_id, products(name)))")
           .order("created_at", { ascending: false }).limit(300);
         if (body.status) q = q.eq("status", str(body.status, 20));
         const s = str(body.q, 80).replace(/[,()*]/g, " ").trim();
@@ -1737,7 +1737,7 @@ Deno.serve(async (req) => {
       }
 
       case "item_new_link": {
-        const { data, error } = await db.rpc("new_item_link", { p_item_id: body.id, p_token: newToken(), p_days: LINK_DAYS });
+        const { data, error } = await db.rpc("new_item_link", { p_item_id: body.id, p_token: newToken(), p_days: LINK_DAYS, p_product_id: body.product_id || null, p_max: clamp(Number(body.max) || 1, 1, 5) });
         if (error) return json({ error: error.message }, 500);
         if (!data.ok) return json({ error: data.reason }, 400);
         return json({ ok: true });
@@ -2728,18 +2728,29 @@ ${q.valid_until ? `<p style="margin:0 0 12px">Ce devis est valable jusqu'au ${es
         const status = String(body.status);
         if (!["pending", "active", "revoked"].includes(status)) return json({ error: "statut_invalide" }, 400);
         const patch: Record<string, unknown> = { status };
-        if (status === "active") patch.activated_at = new Date().toISOString();
+        if (status === "active") { patch.activated_at = new Date().toISOString(); patch.revoked_at = null; patch.revoked_reason = null; }
+        if (status === "revoked") { patch.revoked_at = new Date().toISOString(); patch.revoked_reason = "admin"; }
         const { error } = await db.from("downloads").update(patch).eq("id", body.id);
         if (error) return json({ error: error.message }, 500);
+        await logEvent("info", "admin", status === "revoked" ? "Lien de téléchargement révoqué" : status === "active" ? "Lien de téléchargement réactivé" : "Lien de téléchargement remis en attente");
         return json({ ok: true });
       }
-      case "extend": {
+      case "extend": { // ⏳ prolonger : jours en plus (à partir d'aujourd'hui si déjà expiré) + téléchargements en plus (0 à 5)
         const days = clamp(Number(body.days) || 7, 1, 90);
-        const { data: row } = await db.from("downloads").select("expires_at").eq("id", body.id).maybeSingle();
+        const more = clamp(Math.floor(Number(body.more) || 0), 0, 5);
+        const { data: row } = await db.from("downloads").select("expires_at, max_downloads, status").eq("id", body.id).maybeSingle();
         if (!row) return json({ error: "introuvable" }, 404);
+        if (row.status !== "active") return json({ error: "lien_non_actif" }, 400);
         const base = Math.max(Date.now(), new Date(row.expires_at).getTime());
-        const { error } = await db.from("downloads").update({ expires_at: new Date(base + days * DAY).toISOString() }).eq("id", body.id);
+        const { error } = await db.from("downloads").update({ expires_at: new Date(base + days * DAY).toISOString(), max_downloads: Math.min(row.max_downloads + more, 10) }).eq("id", body.id);
         if (error) return json({ error: error.message }, 500);
+        await logEvent("info", "admin", "Lien de téléchargement prolongé de " + days + " jour(s)" + (more ? " et de " + more + " téléchargement(s)" : ""));
+        return json({ ok: true });
+      }
+      case "item_clear_link": { // 🚫 retire le lien envoyé à la main (lien externe) : la page du client ne l'affiche plus
+        const { error } = await db.from("order_items").update({ manual_link_url: null, manual_link_sent_at: null }).eq("id", str(body.id, 40));
+        if (error) return json({ error: error.message }, 500);
+        await logEvent("info", "admin", "Lien envoyé à la main retiré de la commande");
         return json({ ok: true });
       }
 

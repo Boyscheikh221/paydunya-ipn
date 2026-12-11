@@ -1642,6 +1642,18 @@ async function handle(req: Request): Promise<Response> {
       return json({ ok: true, reason: data?.reason });
     }
 
+    // ---------- Lien de téléchargement expiré ou utilisé : le client en redemande un (2 fois max par logiciel, règles dans SQL 80) ----------
+    case "renew_link": {
+      const token = str(body.o, 64), itemId = str(body.i, 40), pid = str(body.p, 40);
+      if (!token || !itemId) return json({ error: "not_found" }, 404);
+      const { data, error } = await db.rpc("client_renew_link", { p_order_token: token, p_item_id: itemId, p_product_id: pid || null, p_new_token: newToken(), p_days: 7 });
+      if (error) { await logEvent("error", "telechargement", "Renouvellement de lien demandé par un client : erreur", { erreur: error.message }); return json({ error: "error" }, 500); }
+      if (!data?.ok) return json({ ok: false, reason: data?.reason ?? "error" });
+      const { data: oo } = await db.from("orders").select("ref").eq("public_token", token).maybeSingle();
+      await logEvent("info", "telechargement", "Un client a redemandé un lien de téléchargement", null, oo?.ref);
+      return json({ ok: true });
+    }
+
     // ---------- Avis client (seulement un acheteur, 1 avis par article, validé par l'admin) ----------
     case "review": {
       const token = str(body.o, 64), itemId = str(body.i, 40);
@@ -1833,7 +1845,7 @@ async function handle(req: Request): Promise<Response> {
             // délai de grâce de 30 min après le premier clic (voir consume_download)
             const grace = link?.last_download_at && Date.now() - new Date(link.last_download_at).getTime() < 30 * 60_000;
             if (link) state = link.status === "pending" ? "locked" : new Date(link.expires_at) < new Date() ? "expired" : link.download_count >= link.max_downloads && !grace ? "used" : "ready";
-            download = { state, token: state === "ready" ? link.token : null }; // le nom n'est demandé qu'au moment de la clé
+            download = { state, token: state === "ready" ? link.token : null, can_renew: (state === "expired" || state === "used") && o.source !== "admin" }; // le nom n'est demandé qu'au moment de la clé
           }
           return {
             name: i.product_name, slug: i.products?.slug ?? null, image_url: i.products?.image_url ?? "",
@@ -1842,7 +1854,7 @@ async function handle(req: Request): Promise<Response> {
             key_names: i.status === "delivered" && !needName ? (keyNamesByItem[i.id] ?? []) : [],
             pack_downloads: ["delivered", "awaiting_install"].includes(i.status) || (o.status === "pending" && !!o.key_locked && i.status === "pending") ? (packLinks[i.id] ?? []).map((l) => {
               const st = linkState(l);
-              return { name: l.products?.name ?? "", state: st, token: st === "ready" ? l.token : null };
+              return { name: l.products?.name ?? "", state: st, token: st === "ready" ? l.token : null, pid: l.product_id, can_renew: (st === "expired" || st === "used") && o.source !== "admin" };
             }) : [],
             keys_hidden: i.status === "delivered" && needName && (keysByItem[i.id] ?? []).length > 0, download,
             id: i.id,
