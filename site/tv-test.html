@@ -216,6 +216,40 @@
         <button class="btn ghost small" id="bReload" type="button">Actualiser</button>
       </div>
       <div class="list" id="list"></div>
+
+      <!-- Codes d'activation (vendus aux clients, utilisés sur la page publique /appareil) -->
+      <h2 id="titreCodes" style="margin-top:26px">Nos codes d'activation</h2>
+      <p class="sub">Nous créons un code, nous l'envoyons au client (WhatsApp), il l'entre sur <a href="/appareil" target="_blank" rel="noopener">licenceoff.com/appareil</a> et sa licence s'active seule. Chaque code ne sert qu'une fois.</p>
+      <div class="card" style="padding:14px">
+        <div class="two">
+          <div>
+            <label for="cMonths" style="margin-top:0">Durée</label>
+            <select id="cMonths">
+              <option value="1">1 mois</option>
+              <option value="3">3 mois</option>
+              <option value="6">6 mois</option>
+              <option value="12" selected>1 an</option>
+              <option value="">À vie</option>
+            </select>
+          </div>
+          <div>
+            <label for="cCount" style="margin-top:0">Nombre de codes</label>
+            <input id="cCount" type="number" min="1" max="50" value="1">
+          </div>
+        </div>
+        <label for="cNote">Note <span class="opt">(facultatif, ex. nom du client)</span></label>
+        <input id="cNote" maxlength="120">
+        <button class="btn orange full" id="bCodes" type="button">Créer les codes</button>
+        <div id="codeMsg" class="msg hidden" role="status"></div>
+      </div>
+      <div class="tools">
+        <select id="cFilter" aria-label="Filtrer les codes">
+          <option value="free">Codes libres</option>
+          <option value="used">Codes utilisés</option>
+          <option value="">Tous les codes</option>
+        </select>
+      </div>
+      <div class="list" id="codes"></div>
     </section>
   </main>
   <footer><span class="slogan">Solutions numériques rapides et fiables</span></footer>
@@ -431,6 +465,7 @@
     try {
       devices = (await api("tv_devices?select=*&order=created_at.desc")) || [];
       render();
+      loadCodes();
     } catch (e) {
       if (e.auth) return showLogin(frenchError(e));
       $("list").innerHTML = '<div class="msg err">' + esc(frenchError(e)) + "</div>";
@@ -453,7 +488,7 @@
         '<div><div class="id"><span class="mono">' + esc(d.device_id) + '</span><button class="copy" type="button" data-copy="' + esc(d.device_id) + '">Copier</button>' +
         '<span class="badge ' + st + '">' + STATUS_LABEL[st] + (st !== d.status ? " (date passée)" : "") + "</span></div>" +
         '<div class="meta">Clé : <span class="mono">' + esc(d.device_key.slice(0, 4)) + "••••" + '</span> <button class="copy" type="button" data-copy="' + esc(d.device_key) + '">Copier la clé</button></div>' +
-        '<div class="meta"><b>' + esc(d.playlist_name || "Playlist sans nom") + "</b> · " + (d.playlist_url ? "URL renseignée" : "pas d'URL") + (d.epg_url ? " · EPG" : "") + "</div>" +
+        '<div class="meta"><b>' + esc(d.playlist_name || "Playlist sans nom") + "</b> · " + (d.playlist_url ? "URL renseignée" : "pas d'URL") + (d.epg_url ? " · EPG" : "") + (String(d.source || "").startsWith("client") ? " · inscrit par le client" : "") + (d.activated_code ? " · code " + esc(d.activated_code) : "") + "</div>" +
         '<div class="meta">' + esc(expText(d)) + "</div></div>" +
         '<div class="btns"><button class="btn small" type="button" data-edit="' + esc(d.id) + '">Modifier</button>' +
         '<button class="btn small ghost" type="button" data-del="' + esc(d.id) + '">Supprimer</button></div>' +
@@ -486,6 +521,57 @@
       } catch (e) { if (e.auth) return showLogin(frenchError(e)); toast(frenchError(e)); t.disabled = false; }
     }
   });
+  // ---------- Codes d'activation ----------
+  let codes = [];
+  const CODE_ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  function newCode() { return [0, 1, 2, 3].map(() => rand(4, CODE_ALPH)).join("-"); }
+  function monthsText(m) { return m == null ? "à vie" : m === 12 ? "1 an" : m + " mois"; }
+  async function loadCodes() {
+    try { codes = (await api("tv_activation_codes?select=*&order=created_at.desc&limit=500")) || []; renderCodes(); }
+    catch (e) {
+      if (e.auth) return;
+      $("codes").innerHTML = '<div class="msg info">' + (e.code === "42P01" || e.code === "PGRST205" ? "Les codes d'activation ne sont pas encore installés : exécutez le script supabase_tv_public.sql dans Supabase." : esc(frenchError(e))) + "</div>";
+    }
+  }
+  function renderCodes() {
+    const f = $("cFilter").value;
+    const rows = codes.filter((c) => !f || (f === "used" ? !!c.used_at : !c.used_at));
+    if (!rows.length) { $("codes").innerHTML = '<div class="empty">Aucun code ici pour le moment.</div>'; return; }
+    $("codes").innerHTML = rows.map((c) => '<article class="dev"><div>' +
+      '<div class="id"><span class="mono">' + esc(c.code) + '</span><button class="copy" type="button" data-copy="' + esc(c.code) + '">Copier</button>' +
+      '<span class="badge ' + (c.used_at ? "expired" : "active") + '">' + (c.used_at ? "Utilisé" : "Libre") + "</span></div>" +
+      '<div class="meta"><b>' + monthsText(c.months) + "</b>" + (c.note ? " · " + esc(c.note) : "") + "</div>" +
+      (c.used_at ? '<div class="meta">Utilisé le ' + new Date(c.used_at).toLocaleDateString("fr-FR") + " par <span class=\"mono\">" + esc(c.used_device || "") + "</span></div>" : "") +
+      "</div>" + (c.used_at ? "" : '<div class="btns"><button class="btn small ghost" type="button" data-delcode="' + esc(c.code) + '">Supprimer</button></div>') +
+      "</article>").join("");
+  }
+  $("bCodes").addEventListener("click", async () => {
+    const n = Math.max(1, Math.min(50, parseInt($("cCount").value, 10) || 1));
+    const months = $("cMonths").value ? parseInt($("cMonths").value, 10) : null;
+    const note = $("cNote").value.trim() || null;
+    const rows = Array.from({ length: n }, () => ({ code: newCode(), months, note }));
+    $("bCodes").disabled = true;
+    try {
+      await api("tv_activation_codes", { method: "POST", body: JSON.stringify(rows), headers: { prefer: "return=minimal" } });
+      showMsg($("codeMsg"), "ok", n > 1 ? n + " codes créés (" + monthsText(months) + ")." : "Code créé : " + rows[0].code + " (" + monthsText(months) + ").");
+      if (n === 1) { try { await navigator.clipboard.writeText(rows[0].code); toast("Code copié."); } catch (_) {} }
+      $("cNote").value = ""; $("cFilter").value = "free";
+      await loadCodes();
+    } catch (e) { if (e.auth) return showLogin(frenchError(e)); showMsg($("codeMsg"), "err", frenchError(e)); }
+    finally { $("bCodes").disabled = false; }
+  });
+  $("cFilter").addEventListener("change", renderCodes);
+  $("codes").addEventListener("click", async (ev) => {
+    const t = ev.target.closest("button"); if (!t) return;
+    if (t.dataset.copy != null) { try { await navigator.clipboard.writeText(t.dataset.copy); toast("Copié."); } catch (_) { toast("Copie impossible sur ce navigateur."); } return; }
+    if (t.dataset.delcode) {
+      if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.className = "btn small rouge"; t.textContent = "Confirmer"; return; }
+      t.disabled = true;
+      try { await api("tv_activation_codes?code=eq." + encodeURIComponent(t.dataset.delcode) + "&used_at=is.null", { method: "DELETE" }); toast("Code supprimé."); await loadCodes(); }
+      catch (e) { if (e.auth) return showLogin(frenchError(e)); toast(frenchError(e)); t.disabled = false; }
+    }
+  });
+
   $("q").addEventListener("input", render);
   $("fStatus").addEventListener("change", render);
   $("bReload").addEventListener("click", load);

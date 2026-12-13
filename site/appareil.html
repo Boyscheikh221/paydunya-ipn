@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Notre application TV : playlist et licence — licenceoff.com</title>
+<meta name="description" content="Ajoutez votre playlist et activez la licence de notre application TV avec l'identifiant et la clé affichés à l'écran.">
+<link rel="icon" href="/img/profil-48.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap">
+<!--
+  Page CLIENT de notre application TV. Publique (sans compte), mais chaque client ne voit et ne change
+  que SON appareil, avec l'identifiant + la clé exacts affichés dans l'application.
+  Elle passe uniquement par notre fonction Supabase « tv-client » (aucune clé Supabase dans la page).
+  L'application peut ouvrir directement : /appareil#id=LO-XXXX-XXXX&key=…  (le « # » n'est jamais envoyé au serveur).
+-->
+<style>
+  :root { --nuit:#102A43; --bleu:#1F5FBF; --orange:#F59E0B; --creme:#F4EFE6; --vert:#15803D; --rouge:#B91C1C; --gris:#5B6B7D; --ligne:#E3DCCF; --blanc:#fff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { font-family:"Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--creme); color:var(--nuit); font-size:15px; line-height:1.5; }
+  .hidden { display:none !important; }
+  button, input { font-family:inherit; font-size:16px; }
+  a { color:var(--bleu); }
+  header.top { background:var(--nuit); }
+  header.top .in { max-width:760px; margin:0 auto; padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .logo { font-size:24px; font-weight:900; letter-spacing:-.5px; text-decoration:none; }
+  .logo .a, .logo .c { color:#fff; } .logo .b { color:var(--orange); } .logo .c { font-size:.55em; font-weight:800; letter-spacing:0; }
+  header.top .tag { background:rgba(245,158,11,.18); color:var(--orange); border:1px solid rgba(245,158,11,.45); border-radius:99px; padding:2px 10px; font-size:12px; font-weight:800; }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 40px; display:flex; flex-direction:column; gap:16px; }
+  h1 { font-size:24px; line-height:1.2; margin:4px 0 4px; }
+  h2 { font-size:18px; margin:0 0 4px; display:flex; align-items:center; gap:10px; }
+  h2 .n { display:inline-flex; width:28px; height:28px; border-radius:50%; background:var(--bleu); color:#fff; align-items:center; justify-content:center; font-size:14px; flex:none; }
+  .lead { color:var(--gris); margin:0; }
+  .sub { color:var(--gris); font-size:14px; margin:0 0 6px; }
+  .card { background:var(--blanc); border-radius:16px; padding:20px; box-shadow:0 6px 24px rgba(16,42,67,.06); border:1px solid var(--ligne); }
+  label { display:block; font-weight:700; font-size:14px; margin:14px 0 5px; }
+  label .opt { color:var(--gris); font-weight:600; }
+  input { width:100%; padding:12px; border:1px solid #CFC6B6; border-radius:10px; background:#fff; color:var(--nuit); }
+  input:focus { outline:3px solid rgba(31,95,191,.25); border-color:var(--bleu); }
+  .mono { font-family:ui-monospace,Consolas,"Cascadia Mono",monospace; letter-spacing:.4px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:10px; padding:12px 18px; font-weight:800; cursor:pointer; background:var(--bleu); color:#fff; min-height:46px; text-decoration:none; }
+  .btn:hover { filter:brightness(1.06); }
+  .btn:disabled { opacity:.6; cursor:wait; }
+  .btn.orange { background:var(--orange); color:var(--nuit); }
+  .btn.ghost { background:#fff; color:var(--nuit); border:1px solid #CFC6B6; }
+  .btn.full { width:100%; margin-top:18px; }
+  .btn.small { padding:7px 12px; min-height:38px; font-size:14px; }
+  .msg { margin-top:12px; padding:11px 13px; border-radius:10px; font-size:14px; font-weight:600; }
+  .msg.err { background:#FDECEC; color:var(--rouge); }
+  .msg.ok { background:#E8F5EC; color:var(--vert); }
+  .msg.info { background:#EEF3FC; color:var(--nuit); }
+  .how { margin:10px 0 0; padding-left:20px; color:var(--gris); font-size:14px; }
+  .how li { margin:3px 0; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width:520px) { .two { grid-template-columns:1fr; } h1 { font-size:21px; } }
+  details.xt { margin-top:10px; border:1px dashed #CFC6B6; border-radius:10px; padding:9px 11px; background:#FBF8F2; }
+  details.xt summary { cursor:pointer; font-weight:700; font-size:14px; color:var(--bleu); }
+  .state { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .state .id { font-weight:900; font-size:18px; }
+  .badge { display:inline-block; border-radius:99px; padding:3px 12px; font-size:13px; font-weight:800; }
+  .badge.trial { background:#FEF3DC; color:#92590A; }
+  .badge.active { background:#E3F3E8; color:var(--vert); }
+  .badge.expired { background:#FBE4E4; color:var(--rouge); }
+  .state .exp { color:var(--gris); font-size:14px; font-weight:600; }
+  .state .out { margin-left:auto; }
+  .note { font-size:13px; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:12px; padding:12px 14px; }
+  footer { text-align:center; padding:4px 16px 30px; color:var(--gris); font-size:13px; font-weight:600; }
+  footer a { color:var(--gris); }
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="logo" href="/"><span class="a">licence</span><span class="b">off</span><span class="c">.com</span></a>
+  <span class="tag">Application TV</span>
+</div></header>
+
+<main>
+  <div>
+    <h1>Votre playlist et votre licence</h1>
+    <p class="lead">Ajoutez votre playlist et activez la licence de notre application TV, en quelques secondes.</p>
+  </div>
+
+  <!-- ===== Étape 1 : ouvrir son appareil ===== -->
+  <section class="card" id="vueOpen">
+    <h2><span class="n">1</span>Votre appareil</h2>
+    <p class="sub">Ouvrez notre application sur votre télé : l'identifiant et la clé de l'appareil s'affichent à l'écran.</p>
+    <form id="fOpen" autocomplete="off">
+      <label for="oId">Identifiant de l'appareil</label>
+      <input id="oId" class="mono" spellcheck="false" autocapitalize="characters" placeholder="LO-XXXX-XXXX" required maxlength="64">
+      <label for="oKey">Clé de l'appareil</label>
+      <input id="oKey" class="mono" spellcheck="false" autocapitalize="off" placeholder="Telle qu'affichée dans l'application" required maxlength="128">
+      <button class="btn full" id="bOpen" type="submit">Ouvrir mon appareil</button>
+      <div id="openMsg" class="msg hidden" role="alert"></div>
+      <button class="btn ghost full hidden" id="bRegister" type="button">Oui, enregistrer cet appareil</button>
+    </form>
+  </section>
+
+  <!-- ===== Appareil ouvert ===== -->
+  <section id="vueDev" class="hidden" style="display:flex;flex-direction:column;gap:16px">
+    <div class="card">
+      <div class="state">
+        <span class="id mono" id="sId"></span>
+        <span class="badge" id="sBadge"></span>
+        <span class="exp" id="sExp"></span>
+        <button class="btn ghost small out" id="bOut" type="button">Changer d'appareil</button>
+      </div>
+      <div id="devMsg" class="msg hidden" role="status"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">2</span>Votre playlist</h2>
+      <p class="sub">Collez le lien M3U de votre fournisseur, ou construisez-le à partir d'un accès Xtream.</p>
+      <form id="fPl" autocomplete="off">
+        <label for="pName">Nom de la playlist <span class="opt">(facultatif)</span></label>
+        <input id="pName" maxlength="80" placeholder="Ex. : Playlist salon">
+        <label for="pUrl">Lien de la playlist (M3U)</label>
+        <input id="pUrl" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+        <details class="xt">
+          <summary>Nous avons un accès Xtream (serveur, utilisateur, mot de passe)</summary>
+          <label for="xHost">Serveur</label>
+          <input id="xHost" class="mono" spellcheck="false" placeholder="http://serveur:port">
+          <div class="two">
+            <div><label for="xUser">Utilisateur</label><input id="xUser" class="mono" spellcheck="false"></div>
+            <div><label for="xPass">Mot de passe</label><input id="xPass" class="mono" spellcheck="false"></div>
+          </div>
+          <button class="btn ghost small" id="bXt" type="button" style="margin-top:10px">Remplir le lien M3U et le guide</button>
+        </details>
+        <label for="pEpg">Guide des programmes (EPG) <span class="opt">(facultatif)</span></label>
+        <input id="pEpg" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+        <button class="btn full" id="bPl" type="submit">Enregistrer la playlist</button>
+        <div id="plMsg" class="msg hidden" role="status"></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">3</span>Activer la licence</h2>
+      <p class="sub">Entrez le code d'activation que nous vous avons envoyé. Pas encore de code ? <a id="waLink" href="https://wa.me/221777860777" target="_blank" rel="noopener">Écrivez-nous sur WhatsApp</a>.</p>
+      <form id="fAct" autocomplete="off">
+        <label for="aCode">Code d'activation</label>
+        <input id="aCode" class="mono" spellcheck="false" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="60" required>
+        <button class="btn orange full" id="bAct" type="submit">Activer</button>
+        <div id="actMsg" class="msg hidden" role="status"></div>
+      </form>
+    </div>
+
+    <p class="note">Une fois enregistré, redémarrez notre application sur la télé : elle charge la nouvelle playlist et le statut de la licence.</p>
+  </section>
+
+  <p class="note">Notre application est un lecteur. Nous ne fournissons aucune chaîne, aucun film et aucune playlist : ajoutez uniquement des listes que vous avez le droit d'utiliser.</p>
+</main>
+
+<footer>Solutions numériques rapides et fiables · <a href="/">licenceoff.com</a> · <a href="/confidentialite">Confidentialité</a></footer>
+
+<script>
+(() => {
+  const API = "https://vnzpxfoeiixiqxkhdnik.supabase.co/functions/v1/tv-client";
+  const SS = "lo_tv_client";
+  const $ = (id) => document.getElementById(id);
+  let cur = null; // { id, key, device }
+
+  const ERR = {
+    blocked: "Trop d'essais. Attendez 15 minutes, puis réessayez.",
+    not_found: "Identifiant ou clé incorrect. Vérifiez-les sur l'écran de notre application.",
+    bad_input: "Vérifiez les informations saisies : les liens doivent commencer par http:// ou https://.",
+    bad_code: "Ce code d'activation n'existe pas. Vérifiez-le, ou écrivez-nous sur WhatsApp.",
+    used_code: "Ce code d'activation a déjà été utilisé. Écrivez-nous sur WhatsApp si c'est une erreur.",
+    server: "Notre service ne répond pas pour le moment. Réessayez dans un instant.",
+    network: "Connexion impossible. Vérifiez votre connexion internet, puis réessayez.",
+  };
+  function show(el, kind, text) { el.className = "msg " + kind; el.textContent = text || ""; el.classList.toggle("hidden", !text); }
+
+  async function call(action, extra) {
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(Object.assign({ action, device_id: cur ? cur.id : "", device_key: cur ? cur.key : "" }, extra || {})) });
+      const d = await r.json().catch(() => ({ ok: false, error: "server" }));
+      return d && typeof d === "object" ? d : { ok: false, error: "server" };
+    } catch (_) { return { ok: false, error: "network" }; }
+  }
+  async function busy(btn, fn) { btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; } }
+
+  function fmtDate(iso) { return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }); }
+  function render() {
+    const d = cur.device;
+    $("sId").textContent = d.device_id;
+    const b = $("sBadge");
+    b.className = "badge " + d.status;
+    b.textContent = d.status === "active" ? "Licence active" : d.status === "trial" ? "Essai gratuit" : "Licence expirée";
+    $("sExp").textContent = d.expires_at ? (d.status === "expired" ? "depuis le " : "jusqu'au ") + fmtDate(d.expires_at) : (d.status === "active" ? "à vie" : "");
+    $("pName").value = d.playlist_name || "";
+    $("pUrl").value = d.playlist_url || "";
+    $("pEpg").value = d.epg_url || "";
+    $("vueOpen").classList.add("hidden");
+    $("vueDev").classList.remove("hidden");
+    const wa = "Bonjour, nous souhaitons un code d'activation pour notre application TV. Identifiant : " + d.device_id;
+    $("waLink").href = "https://wa.me/221777860777?text=" + encodeURIComponent(wa);
+    try { sessionStorage.setItem(SS, JSON.stringify({ id: cur.id, key: cur.key })); } catch (_) {}
+  }
+  function backToOpen() {
+    cur = null;
+    try { sessionStorage.removeItem(SS); } catch (_) {}
+    $("vueDev").classList.add("hidden");
+    $("vueOpen").classList.remove("hidden");
+    $("oKey").value = "";
+    ["openMsg", "devMsg", "plMsg", "actMsg"].forEach((m) => show($(m), "", ""));
+    $("bRegister").classList.add("hidden");
+  }
+
+  async function open(register) {
+    const id = $("oId").value.trim().toUpperCase(), key = $("oKey").value.trim();
+    if (!id || !key) return;
+    cur = { id, key };
+    const btn = register ? $("bRegister") : $("bOpen");
+    const d = await busy(btn, () => call("open", { register: !!register }));
+    if (d.ok) {
+      cur.device = d.device;
+      render();
+      if (d.created) show($("devMsg"), "ok", "Votre appareil est enregistré. Votre essai gratuit commence aujourd'hui. Ajoutez maintenant votre playlist.");
+      return;
+    }
+    cur = null;
+    if (d.error === "not_found" && !register) {
+      show($("openMsg"), "info", "Nous ne trouvons pas cet appareil avec cette clé. Si c'est votre première visite, enregistrez-le. Sinon, vérifiez l'identifiant et la clé sur l'écran de notre application.");
+      $("bRegister").classList.remove("hidden");
+    } else {
+      $("bRegister").classList.add("hidden");
+      show($("openMsg"), "err", ERR[d.error] || ERR.server);
+    }
+  }
+
+  $("fOpen").addEventListener("submit", (e) => { e.preventDefault(); show($("openMsg"), "", ""); $("bRegister").classList.add("hidden"); open(false); });
+  $("bRegister").addEventListener("click", () => open(true));
+  $("bOut").addEventListener("click", backToOpen);
+
+  $("bXt").addEventListener("click", () => {
+    let host = $("xHost").value.trim().replace(/\/+$/, "");
+    const u = $("xUser").value.trim(), p = $("xPass").value.trim();
+    if (!host || !u || !p) { show($("plMsg"), "err", "Remplissez le serveur, l'utilisateur et le mot de passe."); return; }
+    if (!/^https?:\/\//i.test(host)) host = "http://" + host;
+    const q = "username=" + encodeURIComponent(u) + "&password=" + encodeURIComponent(p);
+    $("pUrl").value = host + "/get.php?" + q + "&type=m3u_plus&output=ts";
+    $("pEpg").value = host + "/xmltv.php?" + q;
+    show($("plMsg"), "info", "Lien rempli. Cliquez sur « Enregistrer la playlist ».");
+  });
+
+  $("fPl").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = await busy($("bPl"), () => call("playlist", { name: $("pName").value, url: $("pUrl").value, epg: $("pEpg").value }));
+    if (d.ok) { cur.device = d.device; render(); show($("plMsg"), "ok", "Playlist enregistrée. Redémarrez notre application sur la télé pour la charger."); }
+    else if (d.error === "not_found") { backToOpen(); show($("openMsg"), "err", ERR.not_found); }
+    else show($("plMsg"), "err", ERR[d.error] || ERR.server);
+  });
+
+  $("fAct").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = await busy($("bAct"), () => call("activate", { code: $("aCode").value }));
+    if (d.ok) {
+      cur.device = d.device; render(); $("aCode").value = ""; show($("devMsg"), "", "");
+      show($("actMsg"), "ok", d.months == null ? "Merci ! Votre licence est activée à vie." : "Merci ! Votre licence est activée jusqu'au " + fmtDate(d.device.expires_at) + ".");
+    } else if (d.error === "not_found") { backToOpen(); show($("openMsg"), "err", ERR.not_found); }
+    else show($("actMsg"), "err", ERR[d.error] || ERR.server);
+  });
+
+  // Pré-remplissage depuis l'application (#id=…&key=…), puis on efface l'adresse
+  const h = new URLSearchParams(location.hash.slice(1));
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SS) || "null"); } catch (_) {}
+  if (h.get("id")) { $("oId").value = h.get("id"); if (h.get("key")) $("oKey").value = h.get("key"); history.replaceState(null, "", location.pathname); }
+  else if (saved && saved.id && saved.key) { $("oId").value = saved.id; $("oKey").value = saved.key; }
+  if ($("oId").value && $("oKey").value) open(false);
+})();
+</script>
+</body>
+</html>
