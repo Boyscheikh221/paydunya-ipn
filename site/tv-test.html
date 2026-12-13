@@ -147,7 +147,7 @@
     <!-- Formulaire -->
     <section class="card" aria-labelledby="titreForm">
       <h2 id="titreForm">Nouvel appareil</h2>
-      <p class="sub" id="sousForm">Nous enregistrons ici chaque appareil autorisé. Les playlists (5 au maximum) se gèrent sur la fiche de l'appareil, dans la liste.</p>
+      <p class="sub" id="sousForm">Les appareils des clients arrivent ici tout seuls (actifs, avec leur e-mail). Nous pouvons aussi en créer à la main. Les playlists (5 au maximum) se gèrent sur la fiche de l'appareil, dans la liste.</p>
       <form id="fDev" autocomplete="off">
         <input type="hidden" id="dId">
         <label for="dDevice">Identifiant de l'appareil</label>
@@ -164,8 +164,8 @@
           <div>
             <label for="dStatus">Statut</label>
             <select id="dStatus">
+              <option value="active" selected>Actif</option>
               <option value="trial">Essai</option>
-              <option value="active">Actif</option>
               <option value="expired">Expiré</option>
             </select>
           </div>
@@ -195,7 +195,7 @@
       <h2 id="titreListe">Nos appareils</h2>
       <div class="stats" id="stats"></div>
       <div class="tools">
-        <input id="q" type="search" placeholder="Rechercher un identifiant ou une playlist">
+        <input id="q" type="search" placeholder="Rechercher un identifiant, un e-mail ou une playlist">
         <select id="fStatus" aria-label="Filtrer par statut">
           <option value="">Tous les statuts</option>
           <option value="trial">Essai</option>
@@ -203,12 +203,13 @@
           <option value="expired">Expiré</option>
         </select>
         <button class="btn ghost small" id="bReload" type="button">Actualiser</button>
+        <button class="btn ghost small" id="bCsv" type="button">Exporter les e-mails (CSV)</button>
       </div>
       <div class="list" id="list"></div>
 
       <!-- Réglages de la licence (prix, paiement) -->
       <h2 id="titreReglages" style="margin-top:26px">Licence : prix et paiement</h2>
-      <p class="sub">Ces réglages s'affichent sur la page client <a href="/appareil" target="_blank" rel="noopener">licenceoff.com/appareil</a>. Tant que le paiement en ligne n'est pas branché, le client nous écrit sur WhatsApp avec l'identifiant de son appareil, et nous l'activons avec « Activer » dans la liste.</p>
+      <p class="sub">Ces réglages s'affichent sur la page client <a href="/appareil" target="_blank" rel="noopener">licenceoff.com/appareil</a>. Pour l'instant tout nouvel appareil est actif d'office : ces réglages ne servent que si un appareil est mis en « Essai » ou « Expiré » (le client voit alors le prix et un bouton WhatsApp).</p>
       <div class="card" style="padding:14px">
         <form id="fSet" autocomplete="off">
           <div class="two">
@@ -222,10 +223,6 @@
             </div>
           </div>
           <div class="two">
-            <div>
-              <label for="sTrial">Essai gratuit (jours)</label>
-              <input id="sTrial" type="number" min="0" max="60" inputmode="numeric">
-            </div>
             <div>
               <label for="sMode">Paiement</label>
               <select id="sMode">
@@ -375,7 +372,7 @@
   function resetForm() {
     $("fDev").reset(); $("dId").value = "";
     $("titreForm").textContent = "Nouvel appareil";
-    $("sousForm").textContent = "Nous enregistrons ici chaque appareil autorisé. Les playlists (5 au maximum) se gèrent sur la fiche de l'appareil, dans la liste.";
+    $("sousForm").textContent = "Les appareils des clients arrivent ici tout seuls (actifs, avec leur e-mail). Nous pouvons aussi en créer à la main. Les playlists (5 au maximum) se gèrent sur la fiche de l'appareil, dans la liste.";
     $("bSave").textContent = "Enregistrer l'appareil";
     $("bCancel").classList.add("hidden");
     showMsg($("formMsg"), "ok", "");
@@ -452,7 +449,7 @@
     devices.forEach((d) => counts[effective(d)]++);
     $("stats").innerHTML = '<span class="stat"><b>' + devices.length + "</b>au total</span>" +
       ["active", "trial", "expired"].map((s) => '<span class="stat"><b>' + counts[s] + "</b>" + STATUS_LABEL[s].toLowerCase() + (counts[s] > 1 ? "s" : "") + "</span>").join("");
-    const rows = devices.filter((d) => (!f || effective(d) === f) && (!q || (d.device_id + " " + (d.tv_playlists || []).map((p) => p.name).join(" ")).toLowerCase().includes(q)));
+    const rows = devices.filter((d) => (!f || effective(d) === f) && (!q || (d.device_id + " " + (d.email || "") + " " + (d.tv_playlists || []).map((p) => p.name).join(" ")).toLowerCase().includes(q)));
     if (!devices.length) { $("list").innerHTML = '<div class="empty">Aucun appareil pour le moment. Nous commençons avec le formulaire.</div>'; return; }
     if (!rows.length) { $("list").innerHTML = '<div class="empty">Aucun appareil ne correspond à cette recherche.</div>'; return; }
     const editing = $("dId").value;
@@ -462,10 +459,12 @@
         '<div><div class="id"><span class="mono">' + esc(d.device_id) + '</span><button class="copy" type="button" data-copy="' + esc(d.device_id) + '">Copier</button>' +
         '<span class="badge ' + st + '">' + STATUS_LABEL[st] + (st !== d.status ? " (date passée)" : "") + "</span></div>" +
         '<div class="meta">Clé : <span class="mono">' + esc(d.device_key.slice(0, 4)) + "••••" + '</span> <button class="copy" type="button" data-copy="' + esc(d.device_key) + '">Copier la clé</button></div>' +
-        '<div class="meta"><b>' + (d.tv_playlists || []).length + " / 5 playlists</b>" + ((d.tv_playlists || []).length ? " : " + esc((d.tv_playlists || []).map((p) => p.name).join(", ")) : "") + (String(d.source || "").startsWith("client") ? " · inscrit par le client" : "") + "</div>" +
+        '<div class="meta"><b>' + (d.tv_playlists || []).length + " / 5 playlists</b>" + ((d.tv_playlists || []).length ? " : " + esc((d.tv_playlists || []).map((p) => p.name).join(", ")) : "") + ((d.tv_playlists || []).some((p) => p.locked) ? " · 🔒" : "") + (String(d.source || "").startsWith("client") ? " · inscrit par le client" : "") + "</div>" +
+        '<div class="meta">' + (d.email ? "✉ " + esc(d.email) + ' <button class="copy" type="button" data-copy="' + esc(d.email) + '">Copier</button>' : "pas d'e-mail") + "</div>" +
         '<div class="meta">' + esc(expText(d)) + "</div></div>" +
         '<div class="btns">' + (st === "active" ? "" : '<button class="btn small orange" type="button" data-act="12" data-id="' + esc(d.id) + '">Activer 1 an</button>') +
         '<button class="btn small ghost" type="button" data-pls="' + esc(d.id) + '">Playlists</button>' +
+        (d.lock_pin_hash ? '<button class="btn small ghost" type="button" data-pinreset="' + esc(d.id) + '">Réinitialiser le PIN</button>' : "") +
         '<button class="btn small" type="button" data-edit="' + esc(d.id) + '">Modifier</button>' +
         '<button class="btn small ghost" type="button" data-del="' + esc(d.id) + '">Supprimer</button></div>' +
         (openPl === d.id ? '<div style="grid-column:1/-1">' + plPanel(d) + "</div>" : "") +
@@ -481,6 +480,15 @@
     }
     if (t.dataset.edit) return editDevice(t.dataset.edit);
     if (t.dataset.act) { try { await activate(t.dataset.id, Number(t.dataset.act)); } catch (e) { if (e.auth) return showLogin(frenchError(e)); toast(frenchError(e)); } return; }
+    if (t.dataset.pinreset) {
+      if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.className = "btn small rouge"; t.textContent = "Confirmer (déverrouille tout)"; return; }
+      try {
+        await api("tv_playlists?device_id=eq." + encodeURIComponent(t.dataset.pinreset), { method: "PATCH", body: JSON.stringify({ locked: false }) });
+        await api("tv_devices?id=eq." + encodeURIComponent(t.dataset.pinreset), { method: "PATCH", body: JSON.stringify({ lock_pin_hash: null }) });
+        toast("PIN réinitialisé : les playlists sont déverrouillées."); await load();
+      } catch (e) { if (e.auth) return showLogin(frenchError(e)); toast(frenchError(e)); }
+      return;
+    }
     if (t.dataset.pls) { openPl = openPl === t.dataset.pls ? null : t.dataset.pls; return render(); }
     const row = t.closest(".plrow");
     if (row) {
@@ -527,7 +535,7 @@
     try {
       const rows = (await api("tv_settings?select=key,value")) || [];
       const m = {}; rows.forEach((r) => { m[r.key] = r.value; });
-      $("sPrice").value = m.price_fcfa || ""; $("sLabel").value = m.license_label || ""; $("sTrial").value = m.trial_days == null ? "7" : m.trial_days;
+      $("sPrice").value = m.price_fcfa || ""; $("sLabel").value = m.license_label || "";
       $("sMode").value = m.payment_mode === "online" ? "whatsapp" : (m.payment_mode || "whatsapp"); $("sWa").value = m.whatsapp || "";
     } catch (e) {
       if (!e.auth) showMsg($("setMsg"), "info", e.code === "42P01" || e.code === "PGRST205" ? "Les réglages ne sont pas encore installés : exécutez le script supabase_tv_public.sql dans Supabase." : frenchError(e));
@@ -538,7 +546,6 @@
     const rows = [
       { key: "price_fcfa", value: $("sPrice").value.trim() || null },
       { key: "license_label", value: $("sLabel").value.trim() || "Licence à vie" },
-      { key: "trial_days", value: String(Math.max(0, Math.min(60, parseInt($("sTrial").value, 10) || 0))) },
       { key: "payment_mode", value: $("sMode").value },
       { key: "whatsapp", value: $("sWa").value.replace(/\D/g, "") || "221777860777" },
     ];
@@ -566,7 +573,7 @@
   let openPl = null;
   function plRow(p, devId) {
     return '<div class="plrow" data-pl="' + esc(p.id) + '" data-dev="' + esc(devId) + '">' +
-      '<input class="pn" maxlength="80" placeholder="Nom" value="' + esc(p.name) + '">' +
+      '<input class="pn" maxlength="80" placeholder="Nom' + (p.locked ? " (🔒 verrouillée)" : "") + '" value="' + esc(p.name) + '">' +
       '<input class="pu mono" type="url" placeholder="URL M3U" value="' + esc(p.url) + '">' +
       '<input class="pe mono" type="url" placeholder="URL EPG (facultatif)" value="' + esc(p.epg_url || "") + '">' +
       '<div class="btns"><button class="btn small" type="button" data-plsave="1">Enregistrer</button><button class="btn small ghost" type="button" data-pldel="1">Supprimer</button></div></div>';
@@ -580,6 +587,13 @@
   $("q").addEventListener("input", render);
   $("fStatus").addEventListener("change", render);
   $("bReload").addEventListener("click", load);
+  $("bCsv").addEventListener("click", () => {
+    const q = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+    const rows = devices.filter((d) => d.email).map((d) => [d.email, d.device_id, d.status, (d.tv_playlists || []).length, d.consent_at || "", d.created_at].map(q).join(","));
+    if (!rows.length) return toast("Aucun e-mail pour le moment.");
+    const blob = new Blob(["\ufeffe-mail,appareil,statut,playlists,accord,créé le\n" + rows.join("\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "appareils-tv-emails.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
 
   // ---------- Démarrage ----------
   try { session = JSON.parse(lsGet(LS_SESSION) || "null"); } catch (_) { session = null; }

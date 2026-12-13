@@ -11,8 +11,11 @@
 --      « tv-client » (service_role). Un visiteur ne voit et ne change que SON appareil
 --      (identifiant + clé exacts), jamais la liste des appareils.
 --   5) get_device_config() : l'application TV reçoit maintenant toutes les playlists.
--- L'activation de la licence reste manuelle (nous, depuis /tv-test) tant que le paiement
--- en ligne n'est pas branché : le réglage payment_mode est déjà prévu.
+-- Stratégie « massification » : tout nouvel appareil est ACTIF d'office (sans date de fin), à condition
+-- que le client donne son adresse e-mail (conservée dans notre base, avec son accord).
+-- Les réglages de prix / payment_mode restent là pour plus tard (si nous repassons en licence payante).
+-- Verrouillage : un code PIN à 4 chiffres par appareil ; une playlist « verrouillée » demande ce code
+-- pour être ouverte sur la télé, modifiée ou supprimée sur la page client.
 -- ============================================================================
 
 -- 1) Réglages ------------------------------------------------------------------
@@ -31,8 +34,7 @@ create policy "tv_settings : admins" on public.tv_settings
 insert into public.tv_settings (key, value) values
   ('price_fcfa',   null),          -- prix de la licence (vide = « tarif communiqué sur WhatsApp »)
   ('license_label','Licence à vie'),-- texte affiché à côté du prix
-  ('payment_mode', 'whatsapp'),    -- 'whatsapp' (activation par nous) ; 'online' sera branché plus tard
-  ('trial_days',   '7'),           -- essai gratuit offert à un nouvel appareil (0 = aucun)
+  ('payment_mode', 'whatsapp'),    -- 'whatsapp' (activation par nous) ; 'online' sera branché plus tard (inutilisé tant que tout est actif)
   ('whatsapp',     '221777860777')
 on conflict (key) do nothing;
 
@@ -85,6 +87,19 @@ select d.id, coalesce(nullif(d.playlist_name, ''), 'Playlist 1'), d.playlist_url
 
 -- Appareils inscrits par le client : on garde l'origine
 alter table public.tv_devices add column if not exists source text not null default 'admin';
+alter table public.tv_devices add column if not exists email text;
+alter table public.tv_devices add column if not exists consent_at timestamptz;
+alter table public.tv_devices add column if not exists lock_pin_hash text;  -- sha256(IDENTIFIANT ':' PIN), jamais le PIN lui-même
+alter table public.tv_playlists add column if not exists locked boolean not null default false;
+create index if not exists tv_devices_email_idx on public.tv_devices (lower(email));
+
+-- Contrôle d'adresse e-mail et empreinte du PIN
+create or replace function public.tv_email_ok(p text) returns boolean language sql immutable as $$
+  select p ~ '^[^@\s]+@[^@\s]+\.[^@\s]{2,}$' and char_length(p) <= 254;
+$$;
+create or replace function public.tv_pin_hash(p_device_id text, p_pin text) returns text language sql immutable as $$
+  select encode(sha256(convert_to(upper(trim(p_device_id)) || ':' || p_pin, 'UTF8')), 'hex');
+$$;
 
 -- 3) Anti-devinette --------------------------------------------------------------
 create table if not exists public.tv_client_attempts (
@@ -111,16 +126,23 @@ returns void language sql security definer set search_path = public as $$
   insert into tv_client_attempts (ip, device_id) values (p_ip, upper(trim(p_device_id)));
 $$;
 
--- Vue client d'un appareil : jamais la clé. Contient les playlists, le prix et le mode de paiement.
+-- Vue client d'un appareil : jamais la clé, jamais le PIN. Les adresses des playlists verrouillées sont cachées.
 create or replace function public.tv_client_view(d public.tv_devices)
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'device_id', d.device_id,
     'status', case when d.expires_at is not null and d.expires_at < now() then 'expired' else d.status end,
     'expires_at', d.expires_at,
-    'playlists', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'url', p.url, 'epg_url', p.epg_url)
-                                           order by p.position, p.created_at)
-                             from tv_playlists p where p.device_id = d.id), '[]'::jsonb),
+    'email_hint', case when d.email is null then null
+                       else left(split_part(d.email, '@', 1), 1) || '***@' || split_part(d.email, '@', 2) end,
+    'has_pin', d.lock_pin_hash is not null,
+    'playlists', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'locked', p.locked,
+                                  'url', case when p.locked then null else p.url end,
+                                  'host', substring(p.url from '^https?://([^/:?#]+)'),
+                                  'epg_url', case when p.locked then null else p.epg_url end,
+                                  'has_epg', p.epg_url is not null)
+                                order by p.position, p.created_at)
+                            from tv_playlists p where p.device_id = d.id), '[]'::jsonb),
     'max_playlists', 5,
     'price_fcfa', nullif(tv_setting('price_fcfa'), '')::int,
     'license_label', coalesce(nullif(tv_setting('license_label'), ''), 'Licence'),
@@ -130,14 +152,16 @@ $$;
 
 -- 4) Actions de la page client -----------------------------------------------------
 -- Réponse : {ok:true, device:{…}} ou {ok:false, error:'…'}
--- error : blocked | not_found | bad_input | max_playlists
+-- error : blocked | not_found | bad_input | bad_email | consent | max_playlists | pin_required | bad_pin
 
-create or replace function public.tv_client_open(p_ip text, p_device_id text, p_device_key text, p_register boolean default false)
+-- Ouvrir son appareil. Appareil inconnu + p_register : création (ACTIF d'office) avec e-mail + accord obligatoires.
+create or replace function public.tv_client_open(p_ip text, p_device_id text, p_device_key text,
+  p_register boolean default false, p_email text default null, p_consent boolean default false)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_id  text := upper(trim(coalesce(p_device_id, '')));
   v_key text := trim(coalesce(p_device_key, ''));
-  v_trial int := greatest(0, least(60, coalesce(nullif(tv_setting('trial_days'), '')::int, 7)));
+  v_mail text := lower(trim(coalesce(p_email, '')));
   d     tv_devices;
 begin
   if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
@@ -154,26 +178,61 @@ begin
     perform tv_client_fail(p_ip, v_id);
     return jsonb_build_object('ok', false, 'error', 'not_found');
   end if;
-  if (select count(*) from tv_devices t where t.source = 'client:' || p_ip and t.created_at > now() - interval '1 day') >= 5 then
+  if not tv_email_ok(v_mail) then return jsonb_build_object('ok', false, 'error', 'bad_email'); end if;
+  if not coalesce(p_consent, false) then return jsonb_build_object('ok', false, 'error', 'consent'); end if;
+  if (select count(*) from tv_devices t where t.source = 'client:' || p_ip and t.created_at > now() - interval '1 day') >= 20 then
     return jsonb_build_object('ok', false, 'error', 'blocked');
   end if;
-  insert into tv_devices (device_id, device_key, status, expires_at, source)
-  values (v_id, v_key, case when v_trial > 0 then 'trial' else 'expired' end, now() + make_interval(days => v_trial), 'client:' || p_ip)
+  insert into tv_devices (device_id, device_key, status, expires_at, source, email, consent_at)
+  values (v_id, v_key, 'active', null, 'client:' || p_ip, v_mail, now())
   returning * into d;
   return jsonb_build_object('ok', true, 'created', true, 'device', tv_client_view(d));
 end;
 $$;
 
--- Ajouter (p_playlist_id null) ou modifier une playlist nommée
+-- Appareil déjà connu mais sans e-mail (créé avant) : le client le renseigne
+create or replace function public.tv_client_set_email(p_ip text, p_device_id text, p_device_key text, p_email text, p_consent boolean)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_id   text := upper(trim(coalesce(p_device_id, '')));
+  v_mail text := lower(trim(coalesce(p_email, '')));
+  d      tv_devices;
+begin
+  if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
+  select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, '')) for update;
+  if not found then perform tv_client_fail(p_ip, v_id); return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+  if not tv_email_ok(v_mail) then return jsonb_build_object('ok', false, 'error', 'bad_email'); end if;
+  if not coalesce(p_consent, false) then return jsonb_build_object('ok', false, 'error', 'consent'); end if;
+  update tv_devices set email = v_mail, consent_at = now() where id = d.id returning * into d;
+  return jsonb_build_object('ok', true, 'device', tv_client_view(d));
+end;
+$$;
+
+-- Outil interne : vérifie le PIN (compte un échec si faux)
+create or replace function public.tv_client_pin_ok(p_ip text, d public.tv_devices, p_pin text)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if d.lock_pin_hash is not null and p_pin is not null and d.lock_pin_hash = tv_pin_hash(d.device_id, trim(p_pin)) then return true; end if;
+  perform tv_client_fail(p_ip, d.device_id);
+  return false;
+end;
+$$;
+
+-- Ajouter (p_playlist_id null) ou modifier une playlist nommée, avec verrouillage éventuel.
+--  - playlist déjà verrouillée : le PIN est exigé pour la modifier ou la déverrouiller ;
+--  - verrouiller : si l'appareil n'a pas encore de PIN, p_pin (4 chiffres) le crée ; sinon p_pin doit être le bon.
 create or replace function public.tv_client_playlist_save(p_ip text, p_device_id text, p_device_key text,
-  p_playlist_id uuid, p_name text, p_url text, p_epg text)
+  p_playlist_id uuid, p_name text, p_url text, p_epg text, p_locked boolean default false, p_pin text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_id   text := upper(trim(coalesce(p_device_id, '')));
   v_name text := left(trim(coalesce(p_name, '')), 80);
   v_url  text := trim(coalesce(p_url, ''));
   v_epg  text := nullif(trim(coalesce(p_epg, '')), '');
+  v_pin  text := trim(coalesce(p_pin, ''));
+  v_lock boolean := coalesce(p_locked, false);
   d      tv_devices;
+  old    tv_playlists;
 begin
   if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
   select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, '')) for update;
@@ -182,59 +241,98 @@ begin
      or (v_epg is not null and (v_epg !~* '^https?://' or char_length(v_epg) > 1000)) then
     return jsonb_build_object('ok', false, 'error', 'bad_input');
   end if;
+  if p_playlist_id is not null then
+    select * into old from tv_playlists where id = p_playlist_id and device_id = d.id for update;
+    if not found then return jsonb_build_object('ok', false, 'error', 'bad_input'); end if;
+  end if;
+  -- PIN nécessaire ?
+  if v_lock or (old.id is not null and old.locked) then
+    if d.lock_pin_hash is null then
+      if v_pin !~ '^[0-9]{4}$' then return jsonb_build_object('ok', false, 'error', 'pin_required'); end if;
+      update tv_devices set lock_pin_hash = tv_pin_hash(d.device_id, v_pin) where id = d.id returning * into d;
+    else
+      if v_pin = '' then return jsonb_build_object('ok', false, 'error', 'pin_required'); end if;
+      if not tv_client_pin_ok(p_ip, d, v_pin) then return jsonb_build_object('ok', false, 'error', 'bad_pin'); end if;
+    end if;
+  end if;
   if p_playlist_id is null then
     if (select count(*) from tv_playlists where device_id = d.id) >= 5 then
       return jsonb_build_object('ok', false, 'error', 'max_playlists');
     end if;
-    insert into tv_playlists (device_id, name, url, epg_url, position)
-    values (d.id, v_name, v_url, v_epg, coalesce((select max(position) + 1 from tv_playlists where device_id = d.id), 0));
+    insert into tv_playlists (device_id, name, url, epg_url, locked, position)
+    values (d.id, v_name, v_url, v_epg, v_lock, coalesce((select max(position) + 1 from tv_playlists where device_id = d.id), 0));
   else
-    update tv_playlists set name = v_name, url = v_url, epg_url = v_epg where id = p_playlist_id and device_id = d.id;
-    if not found then return jsonb_build_object('ok', false, 'error', 'bad_input'); end if;
+    update tv_playlists set name = v_name, url = v_url, epg_url = v_epg, locked = v_lock where id = old.id;
   end if;
   return jsonb_build_object('ok', true, 'device', tv_client_view(d));
 end;
 $$;
 
-create or replace function public.tv_client_playlist_delete(p_ip text, p_device_id text, p_device_key text, p_playlist_id uuid)
+-- Voir l'adresse d'une playlist verrouillée (pour la modifier) : PIN exigé
+create or replace function public.tv_client_playlist_reveal(p_ip text, p_device_id text, p_device_key text, p_playlist_id uuid, p_pin text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_id text := upper(trim(coalesce(p_device_id, '')));
   d    tv_devices;
+  p    tv_playlists;
+begin
+  if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
+  select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, ''));
+  if not found then perform tv_client_fail(p_ip, v_id); return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+  select * into p from tv_playlists where id = p_playlist_id and device_id = d.id;
+  if not found then return jsonb_build_object('ok', false, 'error', 'bad_input'); end if;
+  if p.locked and not tv_client_pin_ok(p_ip, d, trim(coalesce(p_pin, ''))) then return jsonb_build_object('ok', false, 'error', 'bad_pin'); end if;
+  return jsonb_build_object('ok', true, 'playlist', jsonb_build_object('id', p.id, 'name', p.name, 'url', p.url, 'epg_url', p.epg_url, 'locked', p.locked));
+end;
+$$;
+
+create or replace function public.tv_client_playlist_delete(p_ip text, p_device_id text, p_device_key text, p_playlist_id uuid, p_pin text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_id text := upper(trim(coalesce(p_device_id, '')));
+  d    tv_devices;
+  p    tv_playlists;
 begin
   if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
   select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, '')) for update;
   if not found then perform tv_client_fail(p_ip, v_id); return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
+  select * into p from tv_playlists where id = p_playlist_id and device_id = d.id;
+  if found and p.locked then
+    if trim(coalesce(p_pin, '')) = '' then return jsonb_build_object('ok', false, 'error', 'pin_required'); end if;
+    if not tv_client_pin_ok(p_ip, d, trim(p_pin)) then return jsonb_build_object('ok', false, 'error', 'bad_pin'); end if;
+  end if;
   delete from tv_playlists where id = p_playlist_id and device_id = d.id;
   return jsonb_build_object('ok', true, 'device', tv_client_view(d));
 end;
 $$;
 
 -- Fonctions réservées à la fonction Edge (service_role)
-revoke all on function public.tv_client_blocked(text, text) from public, anon, authenticated;
-revoke all on function public.tv_client_fail(text, text) from public, anon, authenticated;
-revoke all on function public.tv_client_view(public.tv_devices) from public, anon, authenticated;
-revoke all on function public.tv_client_open(text, text, text, boolean) from public, anon, authenticated;
-revoke all on function public.tv_client_playlist_save(text, text, text, uuid, text, text, text) from public, anon, authenticated;
-revoke all on function public.tv_client_playlist_delete(text, text, text, uuid) from public, anon, authenticated;
-grant execute on function public.tv_client_blocked(text, text) to service_role;
-grant execute on function public.tv_client_fail(text, text) to service_role;
-grant execute on function public.tv_client_view(public.tv_devices) to service_role;
-grant execute on function public.tv_client_open(text, text, text, boolean) to service_role;
-grant execute on function public.tv_client_playlist_save(text, text, text, uuid, text, text, text) to service_role;
-grant execute on function public.tv_client_playlist_delete(text, text, text, uuid) to service_role;
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname in ('tv_client_blocked','tv_client_fail','tv_client_view','tv_client_open','tv_client_set_email',
+                  'tv_client_pin_ok','tv_client_playlist_save','tv_client_playlist_reveal','tv_client_playlist_delete')
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', f.sig);
+    execute format('grant execute on function %s to service_role', f.sig);
+  end loop;
+end $$;
 
 -- 5) Pour l'application TV : toutes les playlists --------------------------------
 -- Nouvelle fonction get_device_playlists (appelable par « anon », comme get_device_config).
--- Renvoie 1 ligne : statut, expiration et la liste des playlists. Jamais la clé.
+-- Renvoie 1 ligne : statut, expiration, pin_sha256 (null si aucun PIN) et la liste des playlists (avec locked). Jamais la clé.
+-- Pour ouvrir une playlist verrouillée, l'application demande le PIN et compare sha256(IDENTIFIANT_MAJUSCULES || ':' || PIN) à pin_sha256.
 -- get_device_config reste telle quelle (1re playlist) pour ne rien casser.
+drop function if exists public.get_device_playlists(text, text);
 create or replace function public.get_device_playlists(p_device_id text, p_device_key text)
-returns table (device_id text, status text, expires_at timestamptz, playlists jsonb)
+returns table (device_id text, status text, expires_at timestamptz, pin_sha256 text, playlists jsonb)
 language sql stable security definer set search_path = public as $$
   select d.device_id,
          case when d.expires_at is not null and d.expires_at < now() then 'expired' else d.status end,
          d.expires_at,
-         coalesce((select jsonb_agg(jsonb_build_object('name', p.name, 'url', p.url, 'epg_url', p.epg_url) order by p.position, p.created_at)
+         d.lock_pin_hash,
+         coalesce((select jsonb_agg(jsonb_build_object('name', p.name, 'url', p.url, 'epg_url', p.epg_url, 'locked', p.locked) order by p.position, p.created_at)
                      from tv_playlists p where p.device_id = d.id), '[]'::jsonb)
     from tv_devices d
    where p_device_id is not null and p_device_key is not null
