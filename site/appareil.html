@@ -101,6 +101,9 @@
   .chk input { width:20px; height:20px; margin-top:2px; flex:none; }
   .chk label { margin:0; font-weight:600; font-size:14px; }
   .lock { color:var(--orange); }
+  .seg { display:flex; gap:4px; background:#EFE9DC; border-radius:12px; padding:4px; margin-top:14px; }
+  .seg button { flex:1; border:0; background:transparent; border-radius:9px; padding:10px; font-weight:800; font-size:15px; color:var(--gris); cursor:pointer; min-height:44px; }
+  .seg button.on { background:#fff; color:var(--nuit); box-shadow:0 1px 4px rgba(16,42,67,.15); }
 </style>
 </head>
 <body>
@@ -175,20 +178,25 @@
         <h2 id="fPlTitle" style="margin-top:14px;font-size:16px">Nouvelle playlist</h2>
         <label for="pName">Nom de la playlist</label>
         <input id="pName" maxlength="80" placeholder="Ex. : Salon" required>
-        <label for="pUrl">Lien de la playlist (M3U)</label>
-        <input id="pUrl" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000" required>
-        <details class="xt">
-          <summary>Nous avons un accès Xtream (serveur, utilisateur, mot de passe)</summary>
+        <div class="seg" id="pMode" role="tablist" aria-label="Type de playlist">
+          <button type="button" data-m="m3u" class="on" role="tab" aria-selected="true">Lien M3U</button>
+          <button type="button" data-m="xt" role="tab" aria-selected="false">Accès Xtream</button>
+        </div>
+        <div id="boxM3u">
+          <label for="pUrl">Lien de la playlist (M3U)</label>
+          <input id="pUrl" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+          <label for="pEpg">Guide des programmes (EPG) <span class="opt">(facultatif)</span></label>
+          <input id="pEpg" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+        </div>
+        <div id="boxXt" class="hidden">
+          <p class="sub" style="margin:10px 0 0">Les 3 informations données par votre fournisseur. Nous construisons le lien et le guide des programmes pour vous.</p>
           <label for="xHost">Serveur</label>
-          <input id="xHost" class="mono" spellcheck="false" placeholder="http://serveur:port">
+          <input id="xHost" class="mono" spellcheck="false" autocapitalize="off" placeholder="http://serveur:port">
           <div class="two">
-            <div><label for="xUser">Utilisateur</label><input id="xUser" class="mono" spellcheck="false"></div>
-            <div><label for="xPass">Mot de passe</label><input id="xPass" class="mono" spellcheck="false"></div>
+            <div><label for="xUser">Utilisateur</label><input id="xUser" class="mono" spellcheck="false" autocapitalize="off"></div>
+            <div><label for="xPass">Mot de passe</label><input id="xPass" class="mono" spellcheck="false" autocapitalize="off"></div>
           </div>
-          <button class="btn ghost small" id="bXt" type="button" style="margin-top:10px">Remplir le lien M3U et le guide</button>
-        </details>
-        <label for="pEpg">Guide des programmes (EPG) <span class="opt">(facultatif)</span></label>
-        <input id="pEpg" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+        </div>
         <div class="chk"><input id="pLock" type="checkbox"><label for="pLock"><span class="lock">🔒</span> Verrouiller cette playlist avec un code PIN</label></div>
         <div id="pinBox" class="hidden">
           <label for="pPin" id="pPinLbl">Code PIN (4 chiffres)</label>
@@ -238,14 +246,21 @@
   };
   function show(el, kind, text) { el.className = "msg " + kind; el.textContent = text || ""; el.classList.toggle("hidden", !text); }
   // Identifiant : « lo ab12 cd34 », « ab12cd34 » ou « LO-AB12-CD34 » donnent tous LO-AB12-CD34
-  function fmtId(v) {
-    const r = String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  function fmtId(v, typing) {
+    const u = String(v || "").toUpperCase();
+    let r = u.replace(/[^A-Z0-9]/g, "");
     if (!r) return "";
-    if (r === "L" || r === "LO") return r;
+    if (r[0] === "L" && r[1] === "0") r = "LO" + r.slice(2);           // « l0 » (zéro) lu comme « LO »
+    const dash = !!typing && /[-\s]$/.test(u);                         // tiret tapé par le client : on le laisse
+    if (r === "L") return "L";
+    if (r === "LO") return dash ? "LO-" : "LO";
     const body = (r.startsWith("LO") ? r.slice(2) : r).slice(0, 8);
-    return "LO" + (body ? "-" + body.slice(0, 4) : "") + (body.length > 4 ? "-" + body.slice(4) : "");
+    return "LO-" + body.slice(0, 4) + (body.length > 4 ? "-" + body.slice(4) : (dash && body.length === 4 ? "-" : ""));
   }
-  $("oId").addEventListener("input", (e) => { const t = e.target, f = fmtId(t.value); if (t.value !== f) { t.value = f; try { t.setSelectionRange(f.length, f.length); } catch (_) {} } });
+  $("oId").addEventListener("input", (e) => {
+    const t = e.target, del = /^delete/.test(e.inputType || ""), f = fmtId(t.value, !del);
+    if (t.value !== f) { t.value = f; try { t.setSelectionRange(f.length, f.length); } catch (_) {} }
+  });
   $("oKey").addEventListener("input", (e) => { const t = e.target; if (/\s/.test(t.value)) t.value = t.value.replace(/\s+/g, ""); });
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -355,7 +370,8 @@
   }
   $("pLock").addEventListener("change", syncPinBox);
   function openForm(p, pin) {
-    editing = p ? p.id : null; editPin = pin || "";
+    editing = p ? p.id : null; editPin = pin || ""; setMode("m3u");
+    ["xHost", "xUser", "xPass"].forEach((i) => { $(i).value = ""; });
     $("fPlTitle").textContent = p ? "Modifier « " + p.name + " »" : "Nouvelle playlist";
     $("pName").value = p ? p.name : ""; $("pUrl").value = p ? p.url : ""; $("pEpg").value = p ? (p.epg_url || "") : "";
     $("pLock").checked = !!(p && p.locked); $("pPin").value = pin || "";
@@ -363,7 +379,7 @@
     $("fPl").classList.remove("hidden"); $("bAdd").classList.add("hidden");
     $("pName").focus();
   }
-  function closeForm() { editing = null; editPin = ""; $("fPl").reset(); $("fPl").classList.add("hidden"); $("pinBox").classList.add("hidden"); if (cur && cur.device) renderPlaylists(cur.device); }
+  function closeForm() { editing = null; editPin = ""; $("fPl").reset(); setMode("m3u"); $("fPl").classList.add("hidden"); $("pinBox").classList.add("hidden"); if (cur && cur.device) renderPlaylists(cur.device); }
   $("bAdd").addEventListener("click", () => openForm(null));
   $("bPlCancel").addEventListener("click", closeForm);
 
@@ -407,23 +423,35 @@
     }
   });
 
-  $("bXt").addEventListener("click", () => {
+  let mode = "m3u";
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll("#pMode button").forEach((b) => { const on = b.dataset.m === m; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+    $("boxM3u").classList.toggle("hidden", m !== "m3u"); $("boxXt").classList.toggle("hidden", m !== "xt");
+  }
+  $("pMode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); });
+  // Xtream -> lien M3U + guide (le serveur ne garde que des liens)
+  function xtreamLinks() {
     let host = $("xHost").value.trim().replace(/\/+$/, "");
     const u = $("xUser").value.trim(), p = $("xPass").value.trim();
-    if (!host || !u || !p) { show($("plMsg"), "err", "Remplissez le serveur, l'utilisateur et le mot de passe."); return; }
+    if (!host || !u || !p) return null;
     if (!/^https?:\/\//i.test(host)) host = "http://" + host;
     const q = "username=" + encodeURIComponent(u) + "&password=" + encodeURIComponent(p);
-    $("pUrl").value = host + "/get.php?" + q + "&type=m3u_plus&output=ts";
-    $("pEpg").value = host + "/xmltv.php?" + q;
-    show($("plMsg"), "info", "Lien rempli. Cliquez sur « Enregistrer ».");
-  });
+    return { url: host + "/get.php?" + q + "&type=m3u_plus&output=ts", epg: host + "/xmltv.php?" + q };
+  }
 
   $("fPl").addEventListener("submit", async (e) => {
     e.preventDefault();
+    let url = $("pUrl").value.trim(), epg = $("pEpg").value.trim();
+    if (mode === "xt") {
+      const x = xtreamLinks();
+      if (!x) { show($("plMsg"), "err", "Remplissez le serveur, l'utilisateur et le mot de passe Xtream."); return; }
+      url = x.url; epg = x.epg;
+    } else if (!url) { show($("plMsg"), "err", "Indiquez le lien M3U de votre playlist (ou choisissez « Accès Xtream »)."); return; }
     const lock = $("pLock").checked, pin = $("pPin").value.trim();
     if (lock && !/^\d{4}$/.test(pin)) { show($("plMsg"), "err", ERR.pin_required); return; }
     const pinSend = lock ? pin : editPin; // déverrouiller une playlist verrouillée exige le PIN déjà validé
-    const d = await busy($("bPl"), () => call("playlist_save", { playlist_id: editing, name: $("pName").value, url: $("pUrl").value, epg: $("pEpg").value, locked: lock, pin: pinSend }));
+    const d = await busy($("bPl"), () => call("playlist_save", { playlist_id: editing, name: $("pName").value, url, epg, locked: lock, pin: pinSend }));
     if (d.ok) { const wasNew = !editing; cur.device = d.device; closeForm(); render(); show($("plMsg"), "ok", wasNew ? "Playlist ajoutée. Redémarrez notre application sur la télé pour la charger." : "Playlist modifiée."); }
     else if (d.error === "not_found") { backToOpen(); show($("openMsg"), "err", ERR.not_found); }
     else show($("plMsg"), "err", ERR[d.error] || ERR.server);
