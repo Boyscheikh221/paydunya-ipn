@@ -6,13 +6,14 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Notre application TV : playlist et licence — licenceoff.com</title>
-<meta name="description" content="Ajoutez votre playlist et activez la licence de notre application TV avec l'identifiant et la clé affichés à l'écran.">
+<meta name="description" content="Ajoutez jusqu'à 5 playlists et activez la licence de notre application TV avec l'identifiant et la clé affichés à l'écran.">
 <link rel="icon" href="/img/profil-48.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap">
 <!--
-  Page CLIENT de notre application TV. Publique (sans compte), mais chaque client ne voit et ne change
-  que SON appareil, avec l'identifiant + la clé exacts affichés dans l'application.
+  Page CLIENT de notre application TV (façon IBO Player). Publique (sans compte), mais chaque client ne voit
+  et ne change que SON appareil, avec l'identifiant + la clé exacts affichés dans l'application.
+  Licence : activée par nous via WhatsApp pour l'instant ; le prix et le mode de paiement viennent de /tv-test.
   Elle passe uniquement par notre fonction Supabase « tv-client » (aucune clé Supabase dans la page).
   L'application peut ouvrir directement : /appareil#id=LO-XXXX-XXXX&key=…  (le « # » n'est jamais envoyé au serveur).
 -->
@@ -69,6 +70,18 @@
   .note { font-size:13px; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:12px; padding:12px 14px; }
   footer { text-align:center; padding:4px 16px 30px; color:var(--gris); font-size:13px; font-weight:600; }
   footer a { color:var(--gris); }
+
+  .pl { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--ligne); }
+  .pl:first-of-type { border-top:0; }
+  .pl .nm { font-weight:800; }
+  .pl .host { color:var(--gris); font-size:13px; word-break:break-all; }
+  .pl .btns { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .btn.rouge { background:var(--rouge); }
+  .count { margin-left:auto; font-size:13px; font-weight:800; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:99px; padding:2px 10px; }
+  .price { font-size:26px; font-weight:900; }
+  .price small { font-size:14px; font-weight:700; color:var(--gris); }
+  .lic { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .lic .btn { flex:1; min-width:220px; }
 </style>
 </head>
 <body>
@@ -79,11 +92,11 @@
 
 <main>
   <div>
-    <h1>Votre playlist et votre licence</h1>
-    <p class="lead">Ajoutez votre playlist et activez la licence de notre application TV, en quelques secondes.</p>
+    <h1>Vos playlists et votre licence</h1>
+    <p class="lead">Ajoutez jusqu'à 5 playlists à votre télé et activez la licence de notre application.</p>
   </div>
 
-  <!-- ===== Étape 1 : ouvrir son appareil ===== -->
+  <!-- ===== Ouvrir son appareil ===== -->
   <section class="card" id="vueOpen">
     <h2><span class="n">1</span>Votre appareil</h2>
     <p class="sub">Ouvrez notre application sur votre télé : l'identifiant et la clé de l'appareil s'affichent à l'écran.</p>
@@ -111,13 +124,18 @@
     </div>
 
     <div class="card">
-      <h2><span class="n">2</span>Votre playlist</h2>
-      <p class="sub">Collez le lien M3U de votre fournisseur, ou construisez-le à partir d'un accès Xtream.</p>
-      <form id="fPl" autocomplete="off">
-        <label for="pName">Nom de la playlist <span class="opt">(facultatif)</span></label>
-        <input id="pName" maxlength="80" placeholder="Ex. : Playlist salon">
+      <h2><span class="n">2</span>Vos playlists <span class="count" id="plCount"></span></h2>
+      <p class="sub">Donnez un nom à chaque playlist (par exemple « Salon » ou « Sport »). Vous pouvez en ajouter jusqu'à 5.</p>
+      <div id="plList"></div>
+      <button class="btn orange full" id="bAdd" type="button">+ Ajouter une playlist</button>
+      <div id="plMax" class="msg info hidden">Vous avez atteint les 5 playlists. Supprimez-en une pour en ajouter une autre.</div>
+
+      <form id="fPl" class="hidden" autocomplete="off" style="margin-top:6px">
+        <h2 id="fPlTitle" style="margin-top:14px;font-size:16px">Nouvelle playlist</h2>
+        <label for="pName">Nom de la playlist</label>
+        <input id="pName" maxlength="80" placeholder="Ex. : Salon" required>
         <label for="pUrl">Lien de la playlist (M3U)</label>
-        <input id="pUrl" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+        <input id="pUrl" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000" required>
         <details class="xt">
           <summary>Nous avons un accès Xtream (serveur, utilisateur, mot de passe)</summary>
           <label for="xHost">Serveur</label>
@@ -130,23 +148,20 @@
         </details>
         <label for="pEpg">Guide des programmes (EPG) <span class="opt">(facultatif)</span></label>
         <input id="pEpg" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
-        <button class="btn full" id="bPl" type="submit">Enregistrer la playlist</button>
-        <div id="plMsg" class="msg hidden" role="status"></div>
+        <div class="two" style="margin-top:16px">
+          <button class="btn" id="bPl" type="submit">Enregistrer</button>
+          <button class="btn ghost" id="bPlCancel" type="button">Annuler</button>
+        </div>
       </form>
+      <div id="plMsg" class="msg hidden" role="status"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="cardLic">
       <h2><span class="n">3</span>Activer la licence</h2>
-      <p class="sub">Entrez le code d'activation que nous vous avons envoyé. Pas encore de code ? <a id="waLink" href="https://wa.me/221777860777" target="_blank" rel="noopener">Écrivez-nous sur WhatsApp</a>.</p>
-      <form id="fAct" autocomplete="off">
-        <label for="aCode">Code d'activation</label>
-        <input id="aCode" class="mono" spellcheck="false" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="60" required>
-        <button class="btn orange full" id="bAct" type="submit">Activer</button>
-        <div id="actMsg" class="msg hidden" role="status"></div>
-      </form>
+      <div id="licBody"></div>
     </div>
 
-    <p class="note">Une fois enregistré, redémarrez notre application sur la télé : elle charge la nouvelle playlist et le statut de la licence.</p>
+    <p class="note">Après un changement, redémarrez notre application sur la télé : elle recharge vos playlists et le statut de la licence.</p>
   </section>
 
   <p class="note">Notre application est un lecteur. Nous ne fournissons aucune chaîne, aucun film et aucune playlist : ajoutez uniquement des listes que vous avez le droit d'utiliser.</p>
@@ -159,18 +174,20 @@
   const API = "https://vnzpxfoeiixiqxkhdnik.supabase.co/functions/v1/tv-client";
   const SS = "lo_tv_client";
   const $ = (id) => document.getElementById(id);
-  let cur = null; // { id, key, device }
+  let cur = null;      // { id, key, device }
+  let editing = null;  // id de la playlist en cours de modification (null = nouvelle)
 
   const ERR = {
     blocked: "Trop d'essais. Attendez 15 minutes, puis réessayez.",
     not_found: "Identifiant ou clé incorrect. Vérifiez-les sur l'écran de notre application.",
-    bad_input: "Vérifiez les informations saisies : les liens doivent commencer par http:// ou https://.",
-    bad_code: "Ce code d'activation n'existe pas. Vérifiez-le, ou écrivez-nous sur WhatsApp.",
-    used_code: "Ce code d'activation a déjà été utilisé. Écrivez-nous sur WhatsApp si c'est une erreur.",
+    bad_input: "Vérifiez les informations : un nom est obligatoire et les liens doivent commencer par http:// ou https://.",
+    max_playlists: "Vous avez déjà 5 playlists. Supprimez-en une pour en ajouter une autre.",
     server: "Notre service ne répond pas pour le moment. Réessayez dans un instant.",
     network: "Connexion impossible. Vérifiez votre connexion internet, puis réessayez.",
   };
   function show(el, kind, text) { el.className = "msg " + kind; el.textContent = text || ""; el.classList.toggle("hidden", !text); }
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function hostOf(u) { try { return new URL(u).host; } catch (_) { return ""; } }
 
   async function call(action, extra) {
     try {
@@ -181,8 +198,37 @@
     } catch (_) { return { ok: false, error: "network" }; }
   }
   async function busy(btn, fn) { btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; } }
-
   function fmtDate(iso) { return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }); }
+  const fmtPrice = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f") + " FCFA";
+
+  function renderLicense(d) {
+    const box = $("licBody");
+    if (d.status === "active") {
+      box.innerHTML = '<div class="msg ok" style="margin-top:6px">Votre licence est active' + (d.expires_at ? " jusqu'au " + esc(fmtDate(d.expires_at)) : " à vie") + ". Merci !</div>";
+      return;
+    }
+    const intro = d.status === "expired" ? "Votre licence a expiré." : "Vous êtes en période d'essai" + (d.expires_at ? " jusqu'au " + fmtDate(d.expires_at) : "") + ".";
+    const price = d.price_fcfa
+      ? '<div class="price">' + esc(fmtPrice(d.price_fcfa)) + ' <small>· ' + esc(d.license_label) + "</small></div>"
+      : '<div class="price"><small>Tarif communiqué sur WhatsApp</small></div>';
+    const msg = "Bonjour, nous souhaitons activer la licence de notre application TV. Identifiant de l'appareil : " + d.device_id;
+    const href = "https://wa.me/" + String(d.whatsapp).replace(/\D/g, "") + "?text=" + encodeURIComponent(msg);
+    box.innerHTML = '<p class="sub">' + esc(intro) + " Écrivez-nous sur WhatsApp : nous activons votre appareil, vous n'avez rien d'autre à faire.</p>" +
+      '<div class="lic">' + price + '<a class="btn orange" id="bWa" href="' + esc(href) + '" target="_blank" rel="noopener">Activer ma licence sur WhatsApp</a></div>' +
+      '<p class="sub" style="margin-top:10px">Nous recevons seulement l\'identifiant de votre appareil. Votre clé n\'est jamais envoyée.</p>';
+  }
+
+  function renderPlaylists(d) {
+    const n = d.playlists.length;
+    $("plCount").textContent = n + " / " + d.max_playlists;
+    $("plList").innerHTML = n ? d.playlists.map((p) => '<div class="pl"><div><div class="nm">' + esc(p.name) + '</div><div class="host">' + esc(hostOf(p.url)) + (p.epg_url ? " · guide des programmes" : "") + '</div></div>' +
+      '<div class="btns"><button class="btn ghost small" type="button" data-edit="' + esc(p.id) + '">Modifier</button><button class="btn ghost small" type="button" data-del="' + esc(p.id) + '">Supprimer</button></div></div>').join("")
+      : '<p class="sub" style="margin:8px 0 12px">Aucune playlist pour le moment.</p>';
+    const full = n >= d.max_playlists;
+    $("bAdd").classList.toggle("hidden", full || !$("fPl").classList.contains("hidden"));
+    $("plMax").classList.toggle("hidden", !full);
+  }
+
   function render() {
     const d = cur.device;
     $("sId").textContent = d.device_id;
@@ -190,22 +236,20 @@
     b.className = "badge " + d.status;
     b.textContent = d.status === "active" ? "Licence active" : d.status === "trial" ? "Essai gratuit" : "Licence expirée";
     $("sExp").textContent = d.expires_at ? (d.status === "expired" ? "depuis le " : "jusqu'au ") + fmtDate(d.expires_at) : (d.status === "active" ? "à vie" : "");
-    $("pName").value = d.playlist_name || "";
-    $("pUrl").value = d.playlist_url || "";
-    $("pEpg").value = d.epg_url || "";
     $("vueOpen").classList.add("hidden");
     $("vueDev").classList.remove("hidden");
-    const wa = "Bonjour, nous souhaitons un code d'activation pour notre application TV. Identifiant : " + d.device_id;
-    $("waLink").href = "https://wa.me/221777860777?text=" + encodeURIComponent(wa);
+    renderPlaylists(d);
+    renderLicense(d);
     try { sessionStorage.setItem(SS, JSON.stringify({ id: cur.id, key: cur.key })); } catch (_) {}
   }
   function backToOpen() {
     cur = null;
     try { sessionStorage.removeItem(SS); } catch (_) {}
+    closeForm();
     $("vueDev").classList.add("hidden");
     $("vueOpen").classList.remove("hidden");
     $("oKey").value = "";
-    ["openMsg", "devMsg", "plMsg", "actMsg"].forEach((m) => show($(m), "", ""));
+    ["openMsg", "devMsg", "plMsg"].forEach((m) => show($(m), "", ""));
     $("bRegister").classList.add("hidden");
   }
 
@@ -218,7 +262,7 @@
     if (d.ok) {
       cur.device = d.device;
       render();
-      if (d.created) show($("devMsg"), "ok", "Votre appareil est enregistré. Votre essai gratuit commence aujourd'hui. Ajoutez maintenant votre playlist.");
+      if (d.created) show($("devMsg"), "ok", d.device.status === "trial" ? "Votre appareil est enregistré. Votre essai gratuit commence aujourd'hui. Ajoutez maintenant votre première playlist." : "Votre appareil est enregistré. Ajoutez votre première playlist.");
       return;
     }
     cur = null;
@@ -230,10 +274,33 @@
       show($("openMsg"), "err", ERR[d.error] || ERR.server);
     }
   }
-
   $("fOpen").addEventListener("submit", (e) => { e.preventDefault(); show($("openMsg"), "", ""); $("bRegister").classList.add("hidden"); open(false); });
   $("bRegister").addEventListener("click", () => open(true));
   $("bOut").addEventListener("click", backToOpen);
+
+  // ----- Formulaire de playlist -----
+  function openForm(p) {
+    editing = p ? p.id : null;
+    $("fPlTitle").textContent = p ? "Modifier « " + p.name + " »" : "Nouvelle playlist";
+    $("pName").value = p ? p.name : ""; $("pUrl").value = p ? p.url : ""; $("pEpg").value = p ? (p.epg_url || "") : "";
+    show($("plMsg"), "", "");
+    $("fPl").classList.remove("hidden"); $("bAdd").classList.add("hidden");
+    $("pName").focus();
+  }
+  function closeForm() { editing = null; $("fPl").reset(); $("fPl").classList.add("hidden"); if (cur && cur.device) renderPlaylists(cur.device); }
+  $("bAdd").addEventListener("click", () => openForm(null));
+  $("bPlCancel").addEventListener("click", closeForm);
+
+  $("plList").addEventListener("click", async (e) => {
+    const t = e.target.closest("button"); if (!t) return;
+    if (t.dataset.edit) { const p = cur.device.playlists.find((x) => x.id === t.dataset.edit); if (p) openForm(p); return; }
+    if (t.dataset.del) {
+      if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.classList.remove("ghost"); t.classList.add("rouge"); t.textContent = "Confirmer"; setTimeout(() => { if (t.isConnected) renderPlaylists(cur.device); }, 4000); return; }
+      const d = await busy(t, () => call("playlist_delete", { playlist_id: t.dataset.del }));
+      if (d.ok) { cur.device = d.device; render(); show($("plMsg"), "ok", "Playlist supprimée."); }
+      else show($("plMsg"), "err", ERR[d.error] || ERR.server);
+    }
+  });
 
   $("bXt").addEventListener("click", () => {
     let host = $("xHost").value.trim().replace(/\/+$/, "");
@@ -243,25 +310,15 @@
     const q = "username=" + encodeURIComponent(u) + "&password=" + encodeURIComponent(p);
     $("pUrl").value = host + "/get.php?" + q + "&type=m3u_plus&output=ts";
     $("pEpg").value = host + "/xmltv.php?" + q;
-    show($("plMsg"), "info", "Lien rempli. Cliquez sur « Enregistrer la playlist ».");
+    show($("plMsg"), "info", "Lien rempli. Cliquez sur « Enregistrer ».");
   });
 
   $("fPl").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const d = await busy($("bPl"), () => call("playlist", { name: $("pName").value, url: $("pUrl").value, epg: $("pEpg").value }));
-    if (d.ok) { cur.device = d.device; render(); show($("plMsg"), "ok", "Playlist enregistrée. Redémarrez notre application sur la télé pour la charger."); }
+    const d = await busy($("bPl"), () => call("playlist_save", { playlist_id: editing, name: $("pName").value, url: $("pUrl").value, epg: $("pEpg").value }));
+    if (d.ok) { const wasNew = !editing; cur.device = d.device; closeForm(); render(); show($("plMsg"), "ok", wasNew ? "Playlist ajoutée. Redémarrez notre application sur la télé pour la charger." : "Playlist modifiée."); }
     else if (d.error === "not_found") { backToOpen(); show($("openMsg"), "err", ERR.not_found); }
     else show($("plMsg"), "err", ERR[d.error] || ERR.server);
-  });
-
-  $("fAct").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const d = await busy($("bAct"), () => call("activate", { code: $("aCode").value }));
-    if (d.ok) {
-      cur.device = d.device; render(); $("aCode").value = ""; show($("devMsg"), "", "");
-      show($("actMsg"), "ok", d.months == null ? "Merci ! Votre licence est activée à vie." : "Merci ! Votre licence est activée jusqu'au " + fmtDate(d.device.expires_at) + ".");
-    } else if (d.error === "not_found") { backToOpen(); show($("openMsg"), "err", ERR.not_found); }
-    else show($("actMsg"), "err", ERR[d.error] || ERR.server);
   });
 
   // Pré-remplissage depuis l'application (#id=…&key=…), puis on efface l'adresse

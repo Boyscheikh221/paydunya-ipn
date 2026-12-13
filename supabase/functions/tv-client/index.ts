@@ -2,10 +2,9 @@
 // Fonction "tv-client" (PUBLIQUE) : page client /appareil de
 // notre application TV. Le client ouvre SON appareil avec
 // l'identifiant + la clé affichés dans l'application, ajoute sa
-// playlist et active sa licence avec un code d'activation.
+// playlists (5 maximum, nommées) et demande l'activation de sa licence.
 // Supabase > Edge Functions > nom : tv-client — "Verify JWT" désactivé.
-// Toute la sécurité (clé exacte, anti-devinette, codes à usage
-// unique) est dans les fonctions SQL tv_client_* (supabase_tv_public.sql),
+// Toute la sécurité (clé exacte, anti-devinette, limite de 5 playlists) est dans les fonctions SQL tv_client_* (supabase_tv_public.sql),
 // appelables seulement avec la clé service_role de cette fonction.
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -38,18 +37,19 @@ Deno.serve(async (req) => {
   const key = str(b.device_key, 128);
   let rpc: string, args: Record<string, unknown>;
 
+  const pid = b.playlist_id ? str(b.playlist_id, 64) : null;
   switch (b.action) {
     case "open":
       rpc = "tv_client_open";
       args = { p_ip: ip, p_device_id: id, p_device_key: key, p_register: b.register === true };
       break;
-    case "playlist":
-      rpc = "tv_client_set_playlist";
-      args = { p_ip: ip, p_device_id: id, p_device_key: key, p_name: str(b.name, 80), p_url: str(b.url, 1000), p_epg: str(b.epg, 1000) };
+    case "playlist_save":
+      rpc = "tv_client_playlist_save";
+      args = { p_ip: ip, p_device_id: id, p_device_key: key, p_playlist_id: pid, p_name: str(b.name, 80), p_url: str(b.url, 1000), p_epg: str(b.epg, 1000) };
       break;
-    case "activate":
-      rpc = "tv_client_activate";
-      args = { p_ip: ip, p_device_id: id, p_device_key: key, p_code: str(b.code, 60) };
+    case "playlist_delete":
+      rpc = "tv_client_playlist_delete";
+      args = { p_ip: ip, p_device_id: id, p_device_key: key, p_playlist_id: pid };
       break;
     default:
       return json({ ok: false, error: "bad_input" }, 400);
