@@ -93,6 +93,11 @@ alter table public.tv_devices add column if not exists lock_pin_hash text;  -- s
 alter table public.tv_playlists add column if not exists locked boolean not null default false;
 create index if not exists tv_devices_email_idx on public.tv_devices (lower(email));
 
+-- Clé comparée sans tenir compte des majuscules, des espaces et des tirets (facilite la saisie à la main)
+create or replace function public.tv_key_norm(p text) returns text language sql immutable as $$
+  select lower(regexp_replace(coalesce(p, ''), '[\s-]', '', 'g'));
+$$;
+
 -- Contrôle d'adresse e-mail et empreinte du PIN
 create or replace function public.tv_email_ok(p text) returns boolean language sql immutable as $$
   select p ~ '^[^@\s]+@[^@\s]+\.[^@\s]{2,}$' and char_length(p) <= 254;
@@ -170,7 +175,7 @@ begin
   end if;
   select * into d from tv_devices where device_id = v_id;
   if found then
-    if d.device_key = v_key then return jsonb_build_object('ok', true, 'device', tv_client_view(d)); end if;
+    if tv_key_norm(d.device_key) = tv_key_norm(v_key) then return jsonb_build_object('ok', true, 'device', tv_client_view(d)); end if;
     perform tv_client_fail(p_ip, v_id);
     return jsonb_build_object('ok', false, 'error', 'not_found');
   end if;
@@ -199,7 +204,7 @@ declare
   d      tv_devices;
 begin
   if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
-  select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, '')) for update;
+  select * into d from tv_devices where device_id = v_id and tv_key_norm(device_key) = tv_key_norm(p_device_key) for update;
   if not found then perform tv_client_fail(p_ip, v_id); return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   if not tv_email_ok(v_mail) then return jsonb_build_object('ok', false, 'error', 'bad_email'); end if;
   if not coalesce(p_consent, false) then return jsonb_build_object('ok', false, 'error', 'consent'); end if;
@@ -235,7 +240,7 @@ declare
   old    tv_playlists;
 begin
   if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
-  select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, '')) for update;
+  select * into d from tv_devices where device_id = v_id and tv_key_norm(device_key) = tv_key_norm(p_device_key) for update;
   if not found then perform tv_client_fail(p_ip, v_id); return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   if v_name = '' or v_url !~* '^https?://' or char_length(v_url) > 1000
      or (v_epg is not null and (v_epg !~* '^https?://' or char_length(v_epg) > 1000)) then
@@ -277,7 +282,7 @@ declare
   p    tv_playlists;
 begin
   if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
-  select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, ''));
+  select * into d from tv_devices where device_id = v_id and tv_key_norm(device_key) = tv_key_norm(p_device_key);
   if not found then perform tv_client_fail(p_ip, v_id); return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   select * into p from tv_playlists where id = p_playlist_id and device_id = d.id;
   if not found then return jsonb_build_object('ok', false, 'error', 'bad_input'); end if;
@@ -294,7 +299,7 @@ declare
   p    tv_playlists;
 begin
   if tv_client_blocked(p_ip, v_id) then return jsonb_build_object('ok', false, 'error', 'blocked'); end if;
-  select * into d from tv_devices where device_id = v_id and device_key = trim(coalesce(p_device_key, '')) for update;
+  select * into d from tv_devices where device_id = v_id and tv_key_norm(device_key) = tv_key_norm(p_device_key) for update;
   if not found then perform tv_client_fail(p_ip, v_id); return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   select * into p from tv_playlists where id = p_playlist_id and device_id = d.id;
   if found and p.locked then
@@ -336,7 +341,7 @@ language sql stable security definer set search_path = public as $$
                      from tv_playlists p where p.device_id = d.id), '[]'::jsonb)
     from tv_devices d
    where p_device_id is not null and p_device_key is not null
-     and d.device_id = upper(trim(p_device_id)) and d.device_key = p_device_key
+     and d.device_id = upper(trim(p_device_id)) and tv_key_norm(d.device_key) = tv_key_norm(p_device_key)
    limit 1;
 $$;
 revoke all on function public.get_device_playlists(text, text) from public;
@@ -354,6 +359,6 @@ language sql stable security definer set search_path = public as $$
     from tv_devices d
     left join lateral (select * from tv_playlists x where x.device_id = d.id order by x.position, x.created_at limit 1) p on true
    where p_device_id is not null and p_device_key is not null
-     and d.device_id = upper(trim(p_device_id)) and d.device_key = p_device_key
+     and d.device_id = upper(trim(p_device_id)) and tv_key_norm(d.device_key) = tv_key_norm(p_device_key)
    limit 1;
 $$;

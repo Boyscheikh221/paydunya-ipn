@@ -121,9 +121,11 @@
     <p class="sub">Scannez le QR code affiché par notre application, ou recopiez l'identifiant et la clé de l'appareil affichés à l'écran.</p>
     <form id="fOpen" autocomplete="off">
       <label for="oId">Identifiant de l'appareil</label>
-      <input id="oId" class="mono" spellcheck="false" autocapitalize="characters" placeholder="LO-XXXX-XXXX" required maxlength="64">
+      <input id="oId" class="mono" spellcheck="false" autocapitalize="characters" placeholder="LO-XXXX-XXXX" required maxlength="13" inputmode="text" autocomplete="off">
+      <p class="sub" style="margin:4px 0 0;font-size:13px">Tapez-le comme vous voulez : les majuscules et les tirets s'ajoutent tout seuls.</p>
       <label for="oKey">Clé de l'appareil</label>
       <input id="oKey" class="mono" spellcheck="false" autocapitalize="off" placeholder="Telle qu'affichée dans l'application" required maxlength="128">
+      <p class="sub" style="margin:4px 0 0;font-size:13px">Majuscules, minuscules et tirets n'ont pas d'importance.</p>
       <button class="btn full" id="bOpen" type="submit">Ouvrir mon appareil</button>
       <div id="openMsg" class="msg hidden" role="alert"></div>
     </form>
@@ -235,6 +237,16 @@
     network: "Connexion impossible. Vérifiez votre connexion internet, puis réessayez.",
   };
   function show(el, kind, text) { el.className = "msg " + kind; el.textContent = text || ""; el.classList.toggle("hidden", !text); }
+  // Identifiant : « lo ab12 cd34 », « ab12cd34 » ou « LO-AB12-CD34 » donnent tous LO-AB12-CD34
+  function fmtId(v) {
+    const r = String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!r) return "";
+    if (r === "L" || r === "LO") return r;
+    const body = (r.startsWith("LO") ? r.slice(2) : r).slice(0, 8);
+    return "LO" + (body ? "-" + body.slice(0, 4) : "") + (body.length > 4 ? "-" + body.slice(4) : "");
+  }
+  $("oId").addEventListener("input", (e) => { const t = e.target, f = fmtId(t.value); if (t.value !== f) { t.value = f; try { t.setSelectionRange(f.length, f.length); } catch (_) {} } });
+  $("oKey").addEventListener("input", (e) => { const t = e.target; if (/\s/.test(t.value)) t.value = t.value.replace(/\s+/g, ""); });
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   async function call(action, extra) {
@@ -302,7 +314,7 @@
   }
 
   async function open(register) {
-    const id = $("oId").value.trim().toUpperCase(), key = $("oKey").value.trim();
+    const id = fmtId($("oId").value), key = $("oKey").value.replace(/\s+/g, "");
     if (!id || !key) return;
     cur = { id, key };
     const btn = register ? $("bReg") : $("bOpen");
@@ -421,7 +433,7 @@
   const h = new URLSearchParams(location.hash.slice(1));
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(SS) || "null"); } catch (_) {}
-  if (h.get("id")) { $("oId").value = h.get("id"); if (h.get("key")) $("oKey").value = h.get("key"); history.replaceState(null, "", location.pathname); }
+  if (h.get("id")) { $("oId").value = fmtId(h.get("id")); if (h.get("key")) $("oKey").value = h.get("key"); history.replaceState(null, "", location.pathname); }
   else if (saved && saved.id && saved.key) { $("oId").value = saved.id; $("oKey").value = saved.key; }
   if ($("oId").value && $("oKey").value) open(false);
 })();
