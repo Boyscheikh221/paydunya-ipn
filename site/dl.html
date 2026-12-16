@@ -86,41 +86,47 @@ function showProblem(reason) {
 function showReady() {
   box.replaceChildren();
   const isRes = info.kind === "resource";
-  const btn = el("button", isRes ? "Télécharger la ressource" : "Télécharger Office");
+  const multi = isRes && Array.isArray(info.items) && info.items.length > 1;
+  // un bouton par fichier (ressource « dossier ») ou un seul bouton
+  const btns = (multi ? info.items : [null]).map((label, k) => ({ k, label, btn: el("button", multi ? "Télécharger : " + label : isRes ? "Télécharger la ressource" : "Télécharger Office") }));
   if (isRes) {
     document.title = "Téléchargement — " + (info.product || "ressource gratuite") + " — licenceoff.com";
     box.append(
-      el("h1", "Votre ressource est prête", "ok"),
+      el("h1", multi ? "Vos fichiers sont prêts" : "Votre ressource est prête", "ok"),
       el("p", info.product || ""),
-      btn,
+      ...(multi ? [el("p", "Cliquez sur chaque fichier à télécharger.", "note")] : []),
+      ...btns.map((b) => b.btn),
       el("p", "Ce lien est personnel : merci de ne pas le partager. Un ami en a besoin ? Il peut la demander gratuitement sur licenceoff.com/ressources.", "note"),
     );
   } else box.append(
     el("h1", "Votre téléchargement est prêt", "ok"),
     el("p", "Cliquez sur le bouton ci-dessous. Ce lien est personnel et ne fonctionne qu'une seule fois."),
-    btn,
+    btns[0].btn,
     el("p", "Après le téléchargement, lancez le fichier pour installer Office. Votre clé d'activation vous sera envoyée par email.", "note"),
     el("p", "Le téléchargement ne démarre pas ou s'arrête ? Recliquez sur le bouton : c'est possible pendant 30 minutes. Si Windows ou l'antivirus affiche un avertissement, choisissez « Conserver » puis « Exécuter quand même » : le fichier est le programme d'installation officiel.", "note"),
   );
-  btn.addEventListener("click", async () => {
+  for (const { k, label, btn } of btns) btn.addEventListener("click", async () => {
+    const before = btn.textContent;
     btn.disabled = true;
     btn.textContent = "Préparation…";
     try {
       const r = await fetch(FUNCTION_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ t: token }),
+        body: JSON.stringify(multi ? { t: token, i: k } : { t: token }),
       });
       const d = await r.json();
-      if (d.kind) info = d;
+      if (d.kind) info = { ...info, ...d, items: info.items };
       if (d.ok && d.url) {
-        btn.textContent = "Téléchargement lancé ✔ (recliquer si besoin)";
+        btn.textContent = multi ? "✔ " + label + " (recliquer si besoin)" : "Téléchargement lancé ✔ (recliquer si besoin)";
         btn.disabled = false;
-        window.location.href = d.url;
+        // lien externe (Drive, dossier partagé…) : nouvel onglet pour garder la liste des fichiers
+        if (multi) window.open(d.url, "_blank", "noopener"); else window.location.href = d.url;
       } else {
         showProblem(d.reason);
       }
     } catch (_) {
+      btn.disabled = false; btn.textContent = before;
       showProblem("error");
     }
   });

@@ -8,7 +8,7 @@
 <meta property="og:image" content="https://www.licenceoff.com/img/partage.jpg">
 <link rel="stylesheet" href="/shop.css?v=40">
 <link rel="stylesheet" href="/services.css?v=1">
-<link rel="stylesheet" href="/ressources.css?v=1">
+<link rel="stylesheet" href="/ressources.css?v=2">
 <link rel="icon" type="image/png" sizes="192x192" href="/img/profil-192.png"><link rel="icon" type="image/png" sizes="48x48" href="/img/profil-48.png"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 </head>
 <body>
@@ -113,6 +113,7 @@ LO.boutique({ action: "resource", slug }).then((d) => {
       el("div", { class: "sv-body rs-body" },
         el("div", {}, r.image_url ? el("div", { class: "rs-cover" }, el("img", { src: r.image_url, alt: r.title })) : null,
           (r.gallery || []).length ? el("div", { class: "rs-gal" }, ...r.gallery.map((u, i) => el("a", { href: u, target: "_blank", rel: "noopener", "aria-label": "Voir la photo " + (i + 1) + " en grand" }, el("img", { src: u, alt: r.title + " — photo " + (i + 2), loading: "lazy" })))) : null,
+          (r.items || []).length > 1 ? el("div", { class: "rs-items" }, el("b", { text: "Vous recevrez " + r.items.length + " éléments :" }), el("ul", {}, ...r.items.map((t) => el("li", { text: t })))) : null,
           content, LO.shareBar(LO.SITE + path, r.title)),
         el("aside", { class: "sv-aside" }, form(r, d.consent || "J'accepte que licenceoff.com utilise mon nom et mon email pour m'envoyer cette ressource."))))),
     (d.others || []).length ? el("section", { class: "block", style: "padding-top:0" }, el("div", { class: "wrap" },

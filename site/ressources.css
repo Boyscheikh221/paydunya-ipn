@@ -25,3 +25,5 @@
 .rs-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: -6px 0 18px; }
 .rs-gal a { display: block; border: 1px solid var(--ligne); border-radius: 10px; overflow: hidden; background: #fff; }
 .rs-gal img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.rs-items { background: var(--ciel); border-radius: var(--r); padding: 14px 18px; margin: 0 0 18px; color: var(--nuit); }
+.rs-items ul { margin: 6px 0 0; padding-left: 20px; } .rs-items li { margin: 3px 0; }

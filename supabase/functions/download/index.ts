@@ -59,11 +59,13 @@ async function handle(req: Request): Promise<Response> {
 
   const url = new URL(req.url);
   let token = url.searchParams.get("t") ?? "";
+  let bodyIdx = 0;
 
   if (req.method === "POST") {
     try {
       const b = await req.json();
       if (b?.t) token = String(b.t);
+      if (Number.isInteger(b?.i)) bodyIdx = b.i;
     } catch (_) { /* ignore */ }
   }
 
@@ -71,7 +73,7 @@ async function handle(req: Request): Promise<Response> {
 
   const { data: row } = await db
     .from("downloads")
-    .select("status, expires_at, download_count, max_downloads, last_download_at, note, resource_id, products(name, installer_path), resources(title, slug, file_path)")
+    .select("status, expires_at, download_count, max_downloads, last_download_at, note, resource_id, products(name, installer_path), resources(title, slug, file_path, items)")
     .eq("token", token)
     .maybeSingle();
 
@@ -81,7 +83,11 @@ async function handle(req: Request): Promise<Response> {
   // deno-lint-ignore no-explicit-any
   const res: any = row?.resource_id ? row?.resources : null;
   const isRes = !!row?.resource_id || String(row?.note ?? "").startsWith("ressource:"); // ressource supprimée : jamais de repli sur un logiciel
-  const file: string = isRes ? String(res?.file_path ?? "") : (prod?.installer_path || DEFAULT_FILE);
+  // ressource : un fichier, un lien, ou plusieurs (« dossier ») ; le client choisit celui qu'il télécharge (body.i)
+  // deno-lint-ignore no-explicit-any
+  const resItems: { label: string; path: string }[] = isRes ? ((Array.isArray(res?.items) && res.items.length ? res.items : [{ label: res?.title, path: res?.file_path }]) as any[]).filter((x) => x?.path).map((x) => ({ label: String(x.label || res?.title || "Fichier"), path: String(x.path) })) : [];
+  const idx = resItems.length ? Math.min(Math.max(bodyIdx, 0), resItems.length - 1) : 0;
+  const file: string = isRes ? (resItems[idx]?.path ?? "") : (prod?.installer_path || DEFAULT_FILE);
   const productName: string = isRes ? String(res?.title ?? "Ressource gratuite") : (prod?.name || "Office");
   const bucket = isRes ? RES_BUCKET : BUCKET;
 
@@ -96,7 +102,7 @@ async function handle(req: Request): Promise<Response> {
     else if (row.download_count >= row.max_downloads && !(row.last_download_at && Date.now() - new Date(row.last_download_at).getTime() < 30 * 60_000)) reason = "limit";
     if (reason === "ok" && isRes && !file) reason = "error";
     return json({ ok: reason === "ok", reason, product: row ? productName : undefined,
-      ...(isRes ? { kind: "resource", slug: res?.slug ?? null } : {}) });
+      ...(isRes ? { kind: "resource", slug: res?.slug ?? null, items: resItems.length > 1 ? resItems.map((x) => x.label) : undefined } : {}) });
   }
 
   if (req.method !== "POST") return json({ ok: false, reason: "method" }, 405);
@@ -121,6 +127,6 @@ async function handle(req: Request): Promise<Response> {
     return json({ ok: false, reason: "error" }, 500);
   }
 
-  await logEvent("info", "telechargement", (isRes ? "Téléchargement de la ressource gratuite « " : "Téléchargement de « ") + productName + " »");
+  await logEvent("info", "telechargement", (isRes ? "Téléchargement de la ressource gratuite « " : "Téléchargement de « ") + productName + " »" + (resItems.length > 1 ? " (fichier " + (idx + 1) + "/" + resItems.length + ")" : ""));
   return json({ ok: true, url: signed.signedUrl });
 }

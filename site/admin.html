@@ -1051,11 +1051,10 @@
           <div class="bar" style="margin:0"><img id="reImgPrev" class="preview hidden" alt=""><input id="reImgFile" type="file" accept="image/*"><input type="hidden" id="reImg"><button id="reImgDel" class="grey hidden" type="button">Retirer l'image</button><span id="reImgMsg" class="small"></span></div>
           <label>Autres photos (facultatif, 3 maximum : captures d'écran, aperçu…)</label>
           <div class="bar" style="margin:0"><span id="reGal"></span><input id="reGalFile" type="file" accept="image/*" multiple><span id="reGalMsg" class="small"></span></div>
-          <h3 style="margin:16px 0 4px">📎 Fichier à envoyer</h3>
-          <p class="small" style="margin:0 0 6px">Envoyez le fichier (PDF, Excel, Word, ZIP… 50 Mo max) : il est rangé dans un espace <b>privé</b>, jamais public. Ou collez un lien https (Google Drive…) : attention, un lien externe reste utilisable par toute personne qui l'a reçu.</p>
-          <div class="bar" style="margin:0"><select id="reFile" class="grow"></select></div>
-          <div class="bar"><input id="reUpload" type="file"><button id="reUploadBtn" class="grey" type="button">Envoyer ce fichier</button><span id="reUpMsg" class="small"></span></div>
-          <label for="reLink">…ou lien externe https (laisse vide si vous avez choisi un fichier)</label><input id="reLink" type="url" placeholder="https://drive.google.com/...">
+          <h3 style="margin:16px 0 4px">📎 Fichiers et liens à envoyer</h3>
+          <p class="small" style="margin:0 0 6px">Une ressource peut être <b>un fichier</b>, <b>un lien</b> (Google Drive, dossier partagé, site…) ou <b>plusieurs</b> des deux (un « dossier » : jusqu'à 10 éléments). Le visiteur reçoit un seul email ; s'il y a plusieurs éléments, il les voit en liste et télécharge celui qu'il veut. Un fichier envoyé ici est rangé dans un espace <b>privé</b> (50 Mo max). Attention : un lien externe reste utilisable par toute personne qui l'a reçu.</p>
+          <div id="reItems"></div>
+          <div class="bar"><button id="reAddFile" class="grey" type="button">+ Envoyer un fichier</button><button id="reAddLink" class="grey" type="button">+ Ajouter un lien</button><input id="reUpload" type="file" class="hidden"><span id="reUpMsg" class="small"></span></div>
           <div class="grid" style="margin-top:8px">
             <div><label for="reDays">Le lien envoyé dure (jours)</label><input id="reDays" type="number" min="1" max="30" value="3"></div>
             <div><label for="reMax">Téléchargements par lien</label><input id="reMax" type="number" min="1" max="10" value="3"></div>
@@ -4137,7 +4136,7 @@ $("clCsv").addEventListener("click", () => {
 });
 
 // ---------- ressources gratuites (SQL 81) ----------
-let RESOURCES = [], RES_FILES = [], RS_ROWS = [], RE_GAL = [];
+let RESOURCES = [], RES_FILES = [], RS_ROWS = [], RE_GAL = [], RE_ITEMS = [];
 function renderReGal() {
   $("reGal").replaceChildren(...RE_GAL.map((u, i) => { const w = el("span"); w.style.cssText = "display:inline-flex;flex-direction:column;align-items:center;gap:2px;margin-right:8px";
     const im = el("img"); im.src = u; im.alt = ""; im.className = "preview"; const x = el("button", "Retirer", "grey"); x.type = "button"; x.addEventListener("click", () => { RE_GAL.splice(i, 1); renderReGal(); }); w.append(im, x); return w; }));
@@ -4158,26 +4157,46 @@ function reSub(k) {
   if (k === "signups") loadRsSignups().catch((e) => toast(errMsg(e)));
 }
 document.querySelectorAll("#reSub button").forEach((b) => b.addEventListener("click", () => { reSub(b.dataset.s); window.scrollTo({ top: 0 }); }));
-async function loadResources(keepFile) {
+async function loadResources() {
   const d = await api({ action: "resources_list" });
   RESOURCES = d.rows || []; RES_FILES = d.files || [];
-  fillReFiles(keepFile); renderResources();
+  renderResources();
   const s = $("rsRes"), v = s.value; s.replaceChildren(new Option("Toutes les ressources", ""));
   for (const r of RESOURCES) s.append(new Option(r.title, r.id));
   s.value = v;
 }
-function fillReFiles(keep) {
-  const s = $("reFile"), k = keep ?? s.value;
-  s.replaceChildren(new Option("— choisir un fichier déjà envoyé —", ""));
-  for (const f of RES_FILES) s.append(new Option(f.name + (f.size ? " (" + (f.size / 1048576).toFixed(1) + " Mo)" : ""), f.name));
-  if (k && !/^https:/i.test(k) && ![...s.options].some((o) => o.value === k)) s.append(new Option(k + " (introuvable)", k));
-  s.value = k && !/^https:/i.test(k) ? k : "";
+function renderReItems() {
+  $("reItems").replaceChildren(...RE_ITEMS.map((it, k) => {
+    const row = el("div", null, "bar"); row.style.margin = "4px 0";
+    const lab = document.createElement("input"); lab.value = it.label || ""; lab.placeholder = "Nom affiché (ex : Guide PDF)"; lab.maxLength = 80; lab.className = "grow"; lab.setAttribute("aria-label", "Nom du fichier " + (k + 1));
+    lab.addEventListener("input", () => (it.label = lab.value));
+    const ext = /^https:/i.test(it.path || "");
+    const val = document.createElement("input"); val.className = "grow"; val.value = it.path || ""; val.readOnly = !ext; val.setAttribute("aria-label", ext ? "Lien " + (k + 1) : "Fichier " + (k + 1));
+    if (ext) { val.type = "url"; val.placeholder = "https://drive.google.com/..."; val.addEventListener("input", () => (it.path = val.value.trim())); } else val.value = "📎 " + it.path;
+    const up = btn("↑", "grey", () => { if (k) { [RE_ITEMS[k - 1], RE_ITEMS[k]] = [RE_ITEMS[k], RE_ITEMS[k - 1]]; renderReItems(); } }); up.title = "Monter";
+    const del = btn("Retirer", "grey", () => { RE_ITEMS.splice(k, 1); renderReItems(); });
+    row.append(lab, val, up, del); return row;
+  }));
+  if (!RE_ITEMS.length) $("reItems").append(el("p", "Aucun fichier ni lien pour l'instant.", "small"));
 }
+$("reAddLink").addEventListener("click", () => { if (RE_ITEMS.length >= 10) return toast("10 éléments au maximum"); RE_ITEMS.push({ label: "", path: "https://" }); renderReItems(); });
+$("reAddFile").addEventListener("click", () => { if (RE_ITEMS.length >= 10) return toast("10 éléments au maximum"); $("reUpload").click(); });
+$("reUpload").addEventListener("change", async () => {
+  const f = $("reUpload").files[0], msg = $("reUpMsg"); $("reUpload").value = ""; if (!f) return;
+  if (f.size > 50 * 1048576) { msg.textContent = "Fichier trop gros (" + (f.size / 1048576).toFixed(0) + " Mo). Limite : 50 Mo."; return; }
+  try {
+    const { url, path } = await api({ action: "resource_upload_url", filename: f.name });
+    await putFile(url, f, (p) => (msg.textContent = "Envoi… " + p + " %"));
+    RE_ITEMS.push({ label: path.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), path }); renderReItems();
+    if (!$("reLabel").value) { const e = (f.name.split(".").pop() || "").toUpperCase(); $("reLabel").value = e + " · " + (f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + " Ko" : (f.size / 1048576).toFixed(1).replace(".", ",") + " Mo"); }
+    msg.textContent = "Fichier envoyé ✔ : " + path + ". Cliquez sur « Enregistrer la ressource ».";
+  } catch (e) { msg.textContent = errMsg(e); }
+});
 function reReset() {
   $("reId").value = ""; $("reTitleH").textContent = "Nouvelle ressource";
-  for (const id of ["reTitle", "reSlug", "reLabel", "reVersion", "rePlatform", "reShort", "reContent", "reImg", "reLink", "reSeoT", "reSeoD"]) $(id).value = "";
-  RE_GAL = []; renderReGal();
-  $("reSort").value = "0"; $("reDays").value = "3"; $("reMax").value = "3"; $("rePub").value = "0"; $("reFile").value = "";
+  for (const id of ["reTitle", "reSlug", "reLabel", "reVersion", "rePlatform", "reShort", "reContent", "reImg", "reSeoT", "reSeoD"]) $(id).value = "";
+  RE_GAL = []; renderReGal(); RE_ITEMS = []; renderReItems();
+  $("reSort").value = "0"; $("reDays").value = "3"; $("reMax").value = "3"; $("rePub").value = "0";
   $("reImgPrev").classList.add("hidden"); $("reImgDel").classList.add("hidden"); $("reMsg").textContent = ""; $("reImgMsg").textContent = ""; $("reUpMsg").textContent = "";
 }
 function reEdit(x) {
@@ -4187,7 +4206,7 @@ function reEdit(x) {
   $("reShort").value = x.short || ""; $("reContent").value = x.content || ""; $("reImg").value = x.image_url || "";
   $("reDays").value = x.link_days || 3; $("reMax").value = x.max_downloads || 3; $("rePub").value = x.published ? "1" : "0";
   $("reSeoT").value = x.seo_title || ""; $("reSeoD").value = x.seo_description || "";
-  if (/^https:/i.test(x.file_path || "")) $("reLink").value = x.file_path; else fillReFiles(x.file_path || "");
+  RE_ITEMS = (Array.isArray(x.items) && x.items.length ? x.items : (x.file_path ? [{ label: "", path: x.file_path }] : [])).map((i) => ({ label: i.label || "", path: i.path })); renderReItems();
   if (x.image_url) { $("reImgPrev").src = x.image_url; $("reImgPrev").classList.remove("hidden"); $("reImgDel").classList.remove("hidden"); }
   reSub("list"); openForm("resources"); $("reBox").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -4201,7 +4220,8 @@ function renderResources() {
       if (!await uiConfirm("Supprimer la ressource « " + x.title + " » ? Les liens déjà envoyés seront désactivés. Les inscrits restent dans Clients.")) return;
       await api({ action: "resource_delete", id: x.id }); toast("Ressource supprimée"); await loadResources();
     }));
-    const file = x.file_path ? (/^https:/i.test(x.file_path) ? "🔗 lien externe" : "📎 " + x.file_path) : "⚠️ aucun fichier";
+    const its = Array.isArray(x.items) && x.items.length ? x.items : (x.file_path ? [{ path: x.file_path }] : []);
+    const file = !its.length ? "⚠️ aucun fichier" : its.length > 1 ? "📁 " + its.length + " fichiers / liens" : /^https:/i.test(its[0].path) ? "🔗 lien externe" : "📎 " + its[0].path;
     return tr(td(el("strong", x.title), el("br"), el("span", file + " · lien " + x.link_days + " j, " + x.max_downloads + " téléch.", "small")),
       td(el("span", "/ressources/" + x.slug, "small")), td(el("span", x.published ? "Publiée" : "Brouillon", "tag " + (x.published ? "s-on" : "s-draft"))),
       td(el("strong", String(x.signups || 0))), td(acts));
@@ -4212,28 +4232,14 @@ function renderResources() {
 $("reReset").addEventListener("click", reReset);
 $("reImgFile").addEventListener("change", async () => { await uploadImage($("reImgFile"), $("reImg"), $("reImgPrev"), $("reImgMsg"), { max: 1600 }); if ($("reImg").value) $("reImgDel").classList.remove("hidden"); });
 $("reImgDel").addEventListener("click", () => { $("reImg").value = ""; $("reImgPrev").classList.add("hidden"); $("reImgDel").classList.add("hidden"); $("reImgMsg").textContent = "Image retirée (pensez à enregistrer)"; });
-$("reUploadBtn").addEventListener("click", async () => {
-  const f = $("reUpload").files[0], msg = $("reUpMsg"), b = $("reUploadBtn");
-  if (!f) { msg.textContent = "Choisissez d'abord un fichier sur votre ordinateur."; return; }
-  if (f.size > 50 * 1048576) { msg.textContent = "Fichier trop gros (" + (f.size / 1048576).toFixed(0) + " Mo). Limite : 50 Mo."; return; }
-  b.disabled = true;
-  try {
-    const { url, path } = await api({ action: "resource_upload_url", filename: f.name });
-    await putFile(url, f, (p) => (msg.textContent = "Envoi… " + p + " %"));
-    await loadResources(path); $("reUpload").value = ""; $("reLink").value = "";
-    if (!$("reLabel").value) { const ext = (f.name.split(".").pop() || "").toUpperCase(); $("reLabel").value = ext + " · " + (f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + " Ko" : (f.size / 1048576).toFixed(1).replace(".", ",") + " Mo"); }
-    msg.textContent = "Fichier envoyé ✔ : " + path + ". Cliquez sur « Enregistrer la ressource ».";
-  } catch (e) { msg.textContent = errMsg(e); }
-  b.disabled = false;
-});
 $("reSave").addEventListener("click", async () => {
-  const link = $("reLink").value.trim();
+  const bad = RE_ITEMS.find((i) => /^https:/i.test(i.path || "") ? !/^https:\/\/\S+\.\S+/.test(i.path) : false);
   const payload = { action: "resource_save", id: $("reId").value || undefined, title: $("reTitle").value.trim(), slug: $("reSlug").value.trim(),
-    short: $("reShort").value, content: $("reContent").value, image_url: $("reImg").value, file_path: link || $("reFile").value, file_label: $("reLabel").value,
+    short: $("reShort").value, content: $("reContent").value, image_url: $("reImg").value, items: RE_ITEMS.filter((i) => i.path && i.path !== "https://"), file_label: $("reLabel").value,
     version: $("reVersion").value, platform: $("rePlatform").value, gallery: RE_GAL,
     link_days: Number($("reDays").value), max_downloads: Number($("reMax").value), published: $("rePub").value === "1", sort: Number($("reSort").value),
     seo_title: $("reSeoT").value, seo_description: $("reSeoD").value };
-  if (link && !/^https:\/\/\S+$/i.test(link)) { $("reMsg").textContent = ERR.fichier_invalide; return; }
+  if (bad) { $("reMsg").textContent = ERR.fichier_invalide; return; }
   $("reSave").disabled = true;
   try {
     const d = await api(payload);

@@ -2563,17 +2563,24 @@ ${q.valid_until ? `<p style="margin:0 0 12px">Ce devis est valable jusqu'au ${es
         if (title.length < 2) return json({ error: "titre_obligatoire" }, 400);
         const slug = slugify(str(body.slug, 80) || title);
         if (!slug) return json({ error: "titre_obligatoire" }, 400);
-        const fp = str(body.file_path, 500);
-        // fichier : nom d'un fichier de l'espace privé « ressources », ou lien https (Google Drive…)
-        const file_path = !fp ? null : /^https:\/\/\S+$/i.test(fp) ? fp : safeFileName(fp) === fp ? fp : "";
-        if (file_path === "") return json({ error: "fichier_invalide" }, 400);
+        // fichiers : jusqu'à 10 éléments, chacun = nom d'un fichier de l'espace privé « ressources » ou lien https (Google Drive, dossier partagé…)
+        // deno-lint-ignore no-explicit-any
+        const rawItems: any[] = Array.isArray(body.items) && body.items.length ? body.items : (str(body.file_path, 500) ? [{ label: "", path: body.file_path }] : []);
+        const items: { label: string; path: string }[] = [];
+        for (const it of rawItems.slice(0, 10)) {
+          const path = str(it?.path, 500);
+          if (!path) continue;
+          if (!(/^https:\/\/\S+$/i.test(path) || safeFileName(path) === path)) return json({ error: "fichier_invalide" }, 400);
+          items.push({ label: str(it?.label, 80) || (/^https:/i.test(path) ? "Lien" : path.replace(/\.[^.]+$/, "")), path });
+        }
+        const file_path = items[0]?.path ?? null;
         const published = body.published === true;
         if (published && !file_path) return json({ error: "fichier_obligatoire_pour_publier" }, 400);
         const img = str(body.image_url, 500);
         const row = {
           title, slug, short: str(body.short, 300) || null, content: str(body.content, 20000) || null,
           image_url: /^https:\/\/\S+$/i.test(img) ? img : null, file_path, file_label: str(body.file_label, 60) || null,
-          version: str(body.version, 30) || null, platform: str(body.platform, 80) || null,
+          items, version: str(body.version, 30) || null, platform: str(body.platform, 80) || null,
           gallery: (Array.isArray(body.gallery) ? body.gallery : []).map((u: unknown) => str(u, 500)).filter((u: string) => /^https:\/\/\S+$/i.test(u)).slice(0, 3),
           link_days: clamp(Math.floor(Number(body.link_days) || 3), 1, 30), max_downloads: clamp(Math.floor(Number(body.max_downloads) || 3), 1, 10),
           published, sort: clamp(Math.floor(Number(body.sort) || 0), 0, 999),

@@ -899,7 +899,7 @@ async function resourceRequest(req: Request, body: any): Promise<Response> {
     const { count } = await db.from("resource_signups").select("id", { count: "exact", head: true }).eq("ip", ip).gte("created_at", hourAgo);
     if ((count ?? 0) >= 5) return json({ error: "trop_de_demandes" }, 429);
   }
-  const { data: rs } = await db.from("resources").select("id, slug, title, file_path, link_days, max_downloads").eq("slug", str(body.resource, 80)).eq("published", true).maybeSingle();
+  const { data: rs } = await db.from("resources").select("id, slug, title, file_path, items, link_days, max_downloads").eq("slug", str(body.resource, 80)).eq("published", true).maybeSingle();
   if (!rs || !rs.file_path) return json({ error: "ressource_introuvable" }, 404);
   const name = str(body.name, 100).replace(/[\u0000-\u001f<>]/g, ""), email = str(body.email, 200).toLowerCase();
   const errors: Record<string, string> = {};
@@ -924,19 +924,20 @@ async function resourceRequest(req: Request, body: any): Promise<Response> {
   await db.from("downloads").update({ status: "revoked", revoked_at: new Date().toISOString(), revoked_reason: "renewed" })
     .eq("resource_id", rs.id).eq("email", email).neq("status", "revoked");
   const token = newToken(24);
-  const days = Math.max(1, Math.min(30, Number(rs.link_days) || 3)), max = Math.max(1, Math.min(10, Number(rs.max_downloads) || 3));
+  const nFiles = Math.max(1, Array.isArray(rs.items) ? rs.items.length : 1); // « dossier » : le lien compte les téléchargements fichier par fichier
+  const days = Math.max(1, Math.min(30, Number(rs.link_days) || 3)), perFile = Math.max(1, Math.min(10, Number(rs.max_downloads) || 3)), max = perFile * nFiles;
   const { data: dl, error: e1 } = await db.from("downloads").insert({ token, email, note: "ressource:" + rs.slug, status: "active", max_downloads: max,
     expires_at: new Date(Date.now() + days * 86_400_000).toISOString(), activated_at: new Date().toISOString(), resource_id: rs.id, created_by: "client" }).select("id").single();
   if (e1 || !dl) { await logEvent("error", "ressources", "Lien de ressource non créé", { erreur: e1?.message ?? null }); return json({ error: "error" }, 500); }
   const { site, wa } = siteCtx();
   const link = site + "/dl?t=" + encodeURIComponent(token);
-  const validity = "Ce lien est personnel : il est valable " + days + " jour" + (days > 1 ? "s" : "") + ", pour " + max + " téléchargement" + (max > 1 ? "s" : "") + ".";
+  const validity = "Ce lien est personnel : il est valable " + days + " jour" + (days > 1 ? "s" : "") + ", pour " + perFile + " téléchargement" + (perFile > 1 ? "s" : "") + (nFiles > 1 ? " de chaque fichier" : "") + ".";
   const { data: su } = await db.from("resource_signups").insert({ ...base, status: "sent", download_id: dl.id }).select("id, erase_token").single();
   const eraseLink = su ? site + "/supprimer-mes-donnees?t=" + encodeURIComponent(su.erase_token) : "";
   const sent = await resendSend(email, {
     subject: "Votre ressource gratuite : " + rs.title,
     html: wrapHtml(`<p style="margin:0 0 12px">${esc(hello(name))}</p>
-<p style="margin:0 0 12px">Merci pour votre intérêt. Voici votre ressource gratuite <b>${esc(rs.title)}</b>.</p>
+<p style="margin:0 0 12px">Merci pour votre intérêt. Voici votre ressource gratuite <b>${esc(rs.title)}</b>${nFiles > 1 ? " (" + nFiles + " fichiers)" : ""}.</p>
 ${buttonHtml(link, "Télécharger la ressource")}
 <p style="margin:0 0 12px;font-size:13px;color:#5b6b86;text-align:center">${esc(validity)} Après ce délai, vous pouvez la redemander sur <a href="${esc(site)}/ressources/${esc(encodeURIComponent(rs.slug))}" style="color:${EM.B}">notre site</a>.</p>
 <p style="margin:16px 0 12px">Une question, ou besoin d'une licence Windows ou Office ? Nous vous répondons sur WhatsApp.</p>${waButtonHtml(wa)}
@@ -1251,12 +1252,13 @@ async function handle(req: Request): Promise<Response> {
     }
     case "resource": {
       // deno-lint-ignore no-explicit-any
-      const { data } = await db.from("resources").select(RESOURCE_LIST_FIELDS + ", content, link_days, max_downloads, seo_title, seo_description, updated_at")
+      const { data } = await db.from("resources").select(RESOURCE_LIST_FIELDS + ", content, items, link_days, max_downloads, seo_title, seo_description, updated_at")
         .eq("slug", str(body.slug, 80)).eq("published", true).not("file_path", "is", null).maybeSingle() as { data: any };
       if (!data) return json({ error: "not_found" }, 404);
       const { data: others } = await db.from("resources").select(RESOURCE_LIST_FIELDS).eq("published", true).not("file_path", "is", null).neq("id", data.id).order("sort").limit(6);
       // deno-lint-ignore no-explicit-any
-      const { id: _id, ...pub } = data as any;
+      const { id: _id, items: _it, ...pub } = data as any;
+      pub.items = (Array.isArray(_it) ? _it : []).map((x: { label?: string }) => String(x?.label ?? "")).filter(Boolean); // noms seulement : jamais les adresses des fichiers
       return json({ resource: pub, others: (others ?? []).map(({ id: _x, ...o }) => o), consent: RES_CONSENT });
     }
     case "resource_request": return resourceRequest(req, body);
