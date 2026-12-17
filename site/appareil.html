@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Connecter mon appareil et mes playlists — licenceoff.com</title>
+<meta name="description" content="Connectez votre appareil à notre application TV, ajoutez jusqu'à 5 playlists et verrouillez-les si vous le souhaitez.">
+<link rel="icon" href="/img/profil-48.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap">
+<!--
+  Page CLIENT de notre application TV (façon IBO Player). Publique (sans compte), mais chaque client ne voit
+  et ne change que SON appareil, avec l'identifiant + la clé exacts affichés dans l'application.
+  Tout nouvel appareil est actif d'office ; l'adresse e-mail du client est obligatoire (avec son accord).
+  Le QR code de l'application ouvre : /appareil#id=LO-XXXX-XXXX&key=… (le « # » n'est jamais envoyé au serveur).
+  Elle passe uniquement par notre fonction Supabase « tv-client » (aucune clé Supabase dans la page).
+  L'application peut ouvrir directement : /appareil#id=LO-XXXX-XXXX&key=…  (le « # » n'est jamais envoyé au serveur).
+-->
+<style>
+  :root { --nuit:#102A43; --bleu:#1F5FBF; --orange:#F59E0B; --creme:#F4EFE6; --vert:#15803D; --rouge:#B91C1C; --gris:#5B6B7D; --ligne:#E3DCCF; --blanc:#fff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { font-family:"Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--creme); color:var(--nuit); font-size:15px; line-height:1.5; }
+  .hidden { display:none !important; }
+  button, input { font-family:inherit; font-size:16px; }
+  a { color:var(--bleu); }
+  header.top { background:var(--nuit); }
+  header.top .in { max-width:760px; margin:0 auto; padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .logo { font-size:24px; font-weight:900; letter-spacing:-.5px; text-decoration:none; }
+  .logo .a, .logo .c { color:#fff; } .logo .b { color:var(--orange); } .logo .c { font-size:.55em; font-weight:800; letter-spacing:0; }
+  header.top .tag { background:rgba(245,158,11,.18); color:var(--orange); border:1px solid rgba(245,158,11,.45); border-radius:99px; padding:2px 10px; font-size:12px; font-weight:800; }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 40px; display:flex; flex-direction:column; gap:16px; }
+  h1 { font-size:24px; line-height:1.2; margin:4px 0 4px; }
+  h2 { font-size:18px; margin:0 0 4px; display:flex; align-items:center; gap:10px; }
+  h2 .n { display:inline-flex; width:28px; height:28px; border-radius:50%; background:var(--bleu); color:#fff; align-items:center; justify-content:center; font-size:14px; flex:none; }
+  .lead { color:var(--gris); margin:0; }
+  .sub { color:var(--gris); font-size:14px; margin:0 0 6px; }
+  .card { background:var(--blanc); border-radius:16px; padding:20px; box-shadow:0 6px 24px rgba(16,42,67,.06); border:1px solid var(--ligne); }
+  label { display:block; font-weight:700; font-size:14px; margin:14px 0 5px; }
+  label .opt { color:var(--gris); font-weight:600; }
+  input { width:100%; padding:12px; border:1px solid #CFC6B6; border-radius:10px; background:#fff; color:var(--nuit); }
+  input:focus { outline:3px solid rgba(31,95,191,.25); border-color:var(--bleu); }
+  .mono { font-family:ui-monospace,Consolas,"Cascadia Mono",monospace; letter-spacing:.4px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:10px; padding:12px 18px; font-weight:800; cursor:pointer; background:var(--bleu); color:#fff; min-height:46px; text-decoration:none; }
+  .btn:hover { filter:brightness(1.06); }
+  .btn:disabled { opacity:.6; cursor:wait; }
+  .btn.orange { background:var(--orange); color:var(--nuit); }
+  .btn.ghost { background:#fff; color:var(--nuit); border:1px solid #CFC6B6; }
+  .btn.full { width:100%; margin-top:18px; }
+  .btn.small { padding:7px 12px; min-height:38px; font-size:14px; }
+  .msg { margin-top:12px; padding:11px 13px; border-radius:10px; font-size:14px; font-weight:600; }
+  .msg.err { background:#FDECEC; color:var(--rouge); }
+  .msg.ok { background:#E8F5EC; color:var(--vert); }
+  .msg.info { background:#EEF3FC; color:var(--nuit); }
+  .how { margin:10px 0 0; padding-left:20px; color:var(--gris); font-size:14px; }
+  .how li { margin:3px 0; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width:520px) { .two { grid-template-columns:1fr; } h1 { font-size:21px; } }
+  details.xt { margin-top:10px; border:1px dashed #CFC6B6; border-radius:10px; padding:9px 11px; background:#FBF8F2; }
+  details.xt summary { cursor:pointer; font-weight:700; font-size:14px; color:var(--bleu); }
+  .state { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .state .id { font-weight:900; font-size:18px; }
+  .badge { display:inline-block; border-radius:99px; padding:3px 12px; font-size:13px; font-weight:800; }
+  .badge.trial { background:#FEF3DC; color:#92590A; }
+  .badge.active { background:#E3F3E8; color:var(--vert); }
+  .badge.expired { background:#FBE4E4; color:var(--rouge); }
+  .state .exp { color:var(--gris); font-size:14px; font-weight:600; }
+  .state .out { margin-left:auto; }
+  .note { font-size:13px; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:12px; padding:12px 14px; }
+  footer { text-align:center; padding:4px 16px 30px; color:var(--gris); font-size:13px; font-weight:600; }
+  footer a { color:var(--gris); }
+
+  .pl { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--ligne); }
+  .pl:first-of-type { border-top:0; }
+  .pl .nm { font-weight:800; }
+  .pl .host { color:var(--gris); font-size:13px; word-break:break-all; }
+  .pl .btns { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .btn.rouge { background:var(--rouge); }
+  .count { margin-left:auto; font-size:13px; font-weight:800; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:99px; padding:2px 10px; }
+  .price { font-size:26px; font-weight:900; }
+  .price small { font-size:14px; font-weight:700; color:var(--gris); }
+  .lic { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .lic .btn { flex:1; min-width:220px; }
+
+  .pl { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--ligne); flex-wrap:wrap; }
+  .pl:first-of-type { border-top:0; }
+  .pl .nm { font-weight:800; }
+  .pl .host { color:var(--gris); font-size:13px; word-break:break-all; }
+  .pl .btns { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .pl .pinrow { flex-basis:100%; display:flex; gap:8px; align-items:center; background:#FBF8F2; border:1px solid var(--ligne); border-radius:10px; padding:8px; }
+  .pl .pinrow input { max-width:150px; padding:8px 10px; text-align:center; letter-spacing:6px; }
+  .btn.rouge { background:var(--rouge); }
+  .count { margin-left:auto; font-size:13px; font-weight:800; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:99px; padding:2px 10px; }
+  .price { font-size:26px; font-weight:900; }
+  .price small { font-size:14px; font-weight:700; color:var(--gris); }
+  .lic { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .lic .btn { flex:1; min-width:220px; }
+  .chk { display:flex; gap:10px; align-items:flex-start; margin-top:14px; font-weight:600; font-size:14px; }
+  .chk input { width:20px; height:20px; margin-top:2px; flex:none; }
+  .chk label { margin:0; font-weight:600; font-size:14px; }
+  .lock { color:var(--orange); }
+  .seg { display:flex; gap:4px; background:#EFE9DC; border-radius:12px; padding:4px; margin-top:14px; }
+  .seg button { flex:1; border:0; background:transparent; border-radius:9px; padding:10px; font-weight:800; font-size:15px; color:var(--gris); cursor:pointer; min-height:44px; }
+  .seg button.on { background:#fff; color:var(--nuit); box-shadow:0 1px 4px rgba(16,42,67,.15); }
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="logo" href="/"><span class="a">licence</span><span class="b">off</span><span class="c">.com</span></a>
+  <span class="tag">Application TV</span>
+</div></header>
+
+<main>
+  <div>
+    <h1>Connectez votre appareil</h1>
+    <p class="lead">Ajoutez jusqu'à 5 playlists à votre télé et verrouillez-les avec un code PIN si vous le souhaitez.</p>
+  </div>
+
+  <!-- ===== Ouvrir / enregistrer son appareil ===== -->
+  <section class="card" id="vueOpen">
+    <h2><span class="n">1</span>Votre appareil</h2>
+    <p class="sub">Scannez le QR code affiché par notre application, ou recopiez l'identifiant et la clé de l'appareil affichés à l'écran.</p>
+    <form id="fOpen" autocomplete="off">
+      <label for="oId">Identifiant de l'appareil</label>
+      <input id="oId" class="mono" spellcheck="false" autocapitalize="characters" placeholder="LO-XXXX-XXXX" required maxlength="13" inputmode="text" autocomplete="off">
+      <p class="sub" style="margin:4px 0 0;font-size:13px">Tapez-le comme vous voulez : les majuscules et les tirets s'ajoutent tout seuls.</p>
+      <label for="oKey">Clé de l'appareil</label>
+      <input id="oKey" class="mono" spellcheck="false" autocapitalize="off" placeholder="Telle qu'affichée dans l'application" required maxlength="128">
+      <p class="sub" style="margin:4px 0 0;font-size:13px">Majuscules, minuscules et tirets n'ont pas d'importance.</p>
+      <button class="btn full" id="bOpen" type="submit">Ouvrir mon appareil</button>
+      <div id="openMsg" class="msg hidden" role="alert"></div>
+    </form>
+    <form id="fReg" class="hidden" autocomplete="on" style="margin-top:14px;border-top:1px solid var(--ligne);padding-top:6px">
+      <h2 style="margin-top:12px;font-size:16px">Première connexion de cet appareil</h2>
+      <p class="sub">Indiquez votre adresse e-mail pour connecter l'appareil : il est actif tout de suite, sans paiement.</p>
+      <label for="rMail">Votre adresse e-mail</label>
+      <input id="rMail" type="email" inputmode="email" autocomplete="email" placeholder="vous@exemple.com" required maxlength="254">
+      <div class="chk"><input id="rOk" type="checkbox" required><label for="rOk">J'accepte que Licenceoff conserve mon adresse e-mail pour gérer mon appareil et me contacter à son sujet. Je peux demander sa suppression à tout moment (<a href="/confidentialite" target="_blank" rel="noopener">confidentialité</a>).</label></div>
+      <button class="btn orange full" id="bReg" type="submit">Connecter mon appareil</button>
+    </form>
+  </section>
+
+  <!-- ===== Appareil ouvert ===== -->
+  <section id="vueDev" class="hidden" style="display:flex;flex-direction:column;gap:16px">
+    <div class="card">
+      <div class="state">
+        <span class="id mono" id="sId"></span>
+        <span class="badge" id="sBadge"></span>
+        <span class="exp" id="sExp"></span>
+        <button class="btn ghost small out" id="bOut" type="button">Changer d'appareil</button>
+      </div>
+      <div id="devMsg" class="msg hidden" role="status"></div>
+    </div>
+
+    <!-- E-mail manquant (appareil créé avant) -->
+    <div class="card hidden" id="cardMail">
+      <h2>Votre adresse e-mail</h2>
+      <p class="sub">Pour continuer, indiquez votre adresse e-mail. Nous la conservons pour gérer votre appareil.</p>
+      <form id="fMail" autocomplete="on">
+        <label for="mMail">Adresse e-mail</label>
+        <input id="mMail" type="email" inputmode="email" autocomplete="email" required maxlength="254" placeholder="vous@exemple.com">
+        <div class="chk"><input id="mOk" type="checkbox" required><label for="mOk">J'accepte que Licenceoff conserve mon adresse e-mail pour gérer mon appareil et me contacter à son sujet (<a href="/confidentialite" target="_blank" rel="noopener">confidentialité</a>).</label></div>
+        <button class="btn full" id="bMail" type="submit">Enregistrer mon e-mail</button>
+        <div id="mailMsg" class="msg hidden" role="alert"></div>
+      </form>
+    </div>
+
+    <div class="card" id="cardPl">
+      <h2><span class="n">2</span>Vos playlists <span class="count" id="plCount"></span></h2>
+      <p class="sub">Donnez un nom à chaque playlist (par exemple « Salon » ou « Enfants »). Vous pouvez en ajouter jusqu'à 5. Une playlist verrouillée demande votre code PIN pour s'ouvrir sur la télé et pour être modifiée ici.</p>
+      <div id="plList"></div>
+      <button class="btn orange full" id="bAdd" type="button">+ Ajouter une playlist</button>
+      <div id="plMax" class="msg info hidden">Vous avez atteint les 5 playlists. Supprimez-en une pour en ajouter une autre.</div>
+
+      <form id="fPl" class="hidden" autocomplete="off" style="margin-top:6px">
+        <h2 id="fPlTitle" style="margin-top:14px;font-size:16px">Nouvelle playlist</h2>
+        <label for="pName">Nom de la playlist</label>
+        <input id="pName" maxlength="80" placeholder="Ex. : Salon" required>
+        <div class="seg" id="pMode" role="tablist" aria-label="Type de playlist">
+          <button type="button" data-m="m3u" class="on" role="tab" aria-selected="true">Lien M3U</button>
+          <button type="button" data-m="xt" role="tab" aria-selected="false">Accès Xtream</button>
+        </div>
+        <div id="boxM3u">
+          <label for="pUrl">Lien de la playlist (M3U)</label>
+          <input id="pUrl" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+          <label for="pEpg">Guide des programmes (EPG) <span class="opt">(facultatif)</span></label>
+          <input id="pEpg" class="mono" type="url" spellcheck="false" placeholder="http://…" maxlength="1000">
+        </div>
+        <div id="boxXt" class="hidden">
+          <p class="sub" style="margin:10px 0 0">Les 3 informations données par votre fournisseur. Nous construisons le lien et le guide des programmes pour vous.</p>
+          <label for="xHost">Serveur</label>
+          <input id="xHost" class="mono" spellcheck="false" autocapitalize="off" placeholder="http://serveur:port">
+          <div class="two">
+            <div><label for="xUser">Utilisateur</label><input id="xUser" class="mono" spellcheck="false" autocapitalize="off"></div>
+            <div><label for="xPass">Mot de passe</label><input id="xPass" class="mono" spellcheck="false" autocapitalize="off"></div>
+          </div>
+        </div>
+        <div class="chk"><input id="pLock" type="checkbox"><label for="pLock"><span class="lock">🔒</span> Verrouiller cette playlist avec un code PIN</label></div>
+        <div id="pinBox" class="hidden">
+          <label for="pPin" id="pPinLbl">Code PIN (4 chiffres)</label>
+          <input id="pPin" class="mono" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="••••" style="max-width:160px;letter-spacing:8px;text-align:center">
+        </div>
+        <div class="two" style="margin-top:16px">
+          <button class="btn" id="bPl" type="submit">Enregistrer</button>
+          <button class="btn ghost" id="bPlCancel" type="button">Annuler</button>
+        </div>
+      </form>
+      <div id="plMsg" class="msg hidden" role="status"></div>
+    </div>
+
+    <div class="card hidden" id="cardLic">
+      <h2><span class="n">3</span>Activer la licence</h2>
+      <div id="licBody"></div>
+    </div>
+
+    <p class="note">Après un changement, redémarrez notre application sur la télé : elle recharge vos playlists.</p>
+  </section>
+
+  <p class="note">Notre application est un lecteur. Nous ne fournissons aucune chaîne, aucun film et aucune playlist : ajoutez uniquement des listes que vous avez le droit d'utiliser.</p>
+</main>
+
+<footer>Solutions numériques rapides et fiables · <a href="/">licenceoff.com</a> · <a href="/confidentialite">Confidentialité</a></footer>
+
+<script>
+(() => {
+  const API = "https://vnzpxfoeiixiqxkhdnik.supabase.co/functions/v1/tv-client";
+  const SS = "lo_tv_client";
+  const $ = (id) => document.getElementById(id);
+  let cur = null;      // { id, key, device }
+  let editing = null;  // playlist en cours de modification (null = nouvelle)
+  let editPin = "";    // PIN déjà validé pour la playlist verrouillée en cours de modification
+
+  const ERR = {
+    blocked: "Trop d'essais. Attendez 15 minutes, puis réessayez.",
+    not_found: "Identifiant ou clé incorrect. Vérifiez-les sur l'écran de notre application.",
+    bad_input: "Vérifiez les informations : un nom est obligatoire et les liens doivent commencer par http:// ou https://.",
+    bad_email: "Cette adresse e-mail ne semble pas valide. Vérifiez-la, puis réessayez.",
+    consent: "Cochez la case pour accepter la conservation de votre adresse e-mail.",
+    max_playlists: "Vous avez déjà 5 playlists. Supprimez-en une pour en ajouter une autre.",
+    pin_required: "Entrez votre code PIN (4 chiffres). Pour verrouiller une première playlist, choisissez un code de 4 chiffres.",
+    bad_pin: "Code PIN incorrect.",
+    server: "Notre service ne répond pas pour le moment. Réessayez dans un instant.",
+    network: "Connexion impossible. Vérifiez votre connexion internet, puis réessayez.",
+  };
+  function show(el, kind, text) { el.className = "msg " + kind; el.textContent = text || ""; el.classList.toggle("hidden", !text); }
+  // Identifiant : « lo ab12 cd34 », « ab12cd34 » ou « LO-AB12-CD34 » donnent tous LO-AB12-CD34
+  function fmtId(v, typing) {
+    const u = String(v || "").toUpperCase();
+    let r = u.replace(/[^A-Z0-9]/g, "");
+    if (!r) return "";
+    if (r[0] === "L" && r[1] === "0") r = "LO" + r.slice(2);           // « l0 » (zéro) lu comme « LO »
+    const dash = !!typing && /[-\s]$/.test(u);                         // tiret tapé par le client : on le laisse
+    if (r === "L") return "L";
+    if (r === "LO") return dash ? "LO-" : "LO";
+    const body = (r.startsWith("LO") ? r.slice(2) : r).slice(0, 8);
+    return "LO-" + body.slice(0, 4) + (body.length > 4 ? "-" + body.slice(4) : (dash && body.length === 4 ? "-" : ""));
+  }
+  $("oId").addEventListener("input", (e) => {
+    const t = e.target, del = /^delete/.test(e.inputType || ""), f = fmtId(t.value, !del);
+    if (t.value !== f) { t.value = f; try { t.setSelectionRange(f.length, f.length); } catch (_) {} }
+  });
+  $("oKey").addEventListener("input", (e) => { const t = e.target; if (/\s/.test(t.value)) t.value = t.value.replace(/\s+/g, ""); });
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  async function call(action, extra) {
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(Object.assign({ action, device_id: cur ? cur.id : "", device_key: cur ? cur.key : "" }, extra || {})) });
+      const d = await r.json().catch(() => ({ ok: false, error: "server" }));
+      return d && typeof d === "object" ? d : { ok: false, error: "server" };
+    } catch (_) { return { ok: false, error: "network" }; }
+  }
+  async function busy(btn, fn) { btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; } }
+  function fmtDate(iso) { return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }); }
+  const fmtPrice = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f") + " FCFA";
+
+  function renderLicense(d) {
+    const card = $("cardLic");
+    if (d.status === "active") { card.classList.add("hidden"); return; }
+    card.classList.remove("hidden");
+    const intro = d.status === "expired" ? "La licence de cet appareil a expiré." : "La licence de cet appareil n'est pas encore active.";
+    const price = d.price_fcfa
+      ? '<div class="price">' + esc(fmtPrice(d.price_fcfa)) + ' <small>· ' + esc(d.license_label) + "</small></div>"
+      : '<div class="price"><small>Tarif communiqué sur WhatsApp</small></div>';
+    const msg = "Bonjour, nous souhaitons activer la licence de notre application TV. Identifiant de l'appareil : " + d.device_id;
+    const href = "https://wa.me/" + String(d.whatsapp).replace(/\D/g, "") + "?text=" + encodeURIComponent(msg);
+    $("licBody").innerHTML = '<p class="sub">' + esc(intro) + " Écrivez-nous sur WhatsApp : nous l'activons pour vous.</p>" +
+      '<div class="lic">' + price + '<a class="btn orange" id="bWa" href="' + esc(href) + '" target="_blank" rel="noopener">Activer ma licence sur WhatsApp</a></div>' +
+      '<p class="sub" style="margin-top:10px">Nous recevons seulement l\'identifiant de votre appareil. Votre clé n\'est jamais envoyée.</p>';
+  }
+
+  function renderPlaylists(d) {
+    const n = d.playlists.length;
+    $("plCount").textContent = n + " / " + d.max_playlists;
+    $("plList").innerHTML = n ? d.playlists.map((p) => '<div class="pl" data-pid="' + esc(p.id) + '"><div><div class="nm">' + (p.locked ? '<span class="lock" title="Verrouillée">🔒</span> ' : "") + esc(p.name) + '</div><div class="host">' + esc(p.host || "") + (p.has_epg ? " · guide des programmes" : "") + '</div></div>' +
+      '<div class="btns"><button class="btn ghost small" type="button" data-edit="' + esc(p.id) + '">Modifier</button><button class="btn ghost small" type="button" data-del="' + esc(p.id) + '">Supprimer</button></div></div>').join("")
+      : '<p class="sub" style="margin:8px 0 12px">Aucune playlist pour le moment.</p>';
+    const full = n >= d.max_playlists;
+    $("bAdd").classList.toggle("hidden", full || !$("fPl").classList.contains("hidden"));
+    $("plMax").classList.toggle("hidden", !full);
+  }
+
+  function render() {
+    const d = cur.device;
+    $("sId").textContent = d.device_id;
+    const b = $("sBadge");
+    b.className = "badge " + (d.status === "trial" ? "trial" : d.status);
+    b.textContent = d.status === "active" ? "Appareil connecté" : d.status === "trial" ? "Essai" : "Licence expirée";
+    $("sExp").textContent = d.email_hint ? d.email_hint : "";
+    $("vueOpen").classList.add("hidden");
+    $("vueDev").classList.remove("hidden");
+    const needMail = !d.email_hint;
+    $("cardMail").classList.toggle("hidden", !needMail);
+    $("cardPl").classList.toggle("hidden", needMail);
+    if (!needMail) { renderPlaylists(d); }
+    renderLicense(needMail ? { status: "active" } : d);
+    try { sessionStorage.setItem(SS, JSON.stringify({ id: cur.id, key: cur.key })); } catch (_) {}
+  }
+  function backToOpen() {
+    cur = null;
+    try { sessionStorage.removeItem(SS); } catch (_) {}
+    closeForm();
+    $("vueDev").classList.add("hidden");
+    $("vueOpen").classList.remove("hidden");
+    $("oKey").value = ""; $("fReg").classList.add("hidden");
+    ["openMsg", "devMsg", "plMsg", "mailMsg"].forEach((m) => show($(m), "", ""));
+  }
+
+  async function open(register) {
+    const id = fmtId($("oId").value), key = $("oKey").value.replace(/\s+/g, "");
+    if (!id || !key) return;
+    cur = { id, key };
+    const btn = register ? $("bReg") : $("bOpen");
+    const extra = register ? { register: true, email: $("rMail").value.trim(), consent: $("rOk").checked } : {};
+    const d = await busy(btn, () => call("open", extra));
+    if (d.ok) {
+      cur.device = d.device; $("fReg").classList.add("hidden"); render();
+      if (d.created) show($("devMsg"), "ok", "Votre appareil est connecté et actif. Ajoutez maintenant votre première playlist.");
+      return;
+    }
+    cur = null;
+    if (d.error === "not_found" && !register) {
+      show($("openMsg"), "info", "Cet appareil n'est pas encore connecté. Indiquez votre adresse e-mail ci-dessous pour le connecter. Si vous pensez qu'il l'est déjà, vérifiez l'identifiant et la clé sur l'écran de notre application.");
+      $("fReg").classList.remove("hidden"); $("rMail").focus({ preventScroll: true });
+    } else if (register && (d.error === "bad_email" || d.error === "consent")) {
+      show($("openMsg"), "err", ERR[d.error]);
+    } else {
+      $("fReg").classList.add("hidden");
+      show($("openMsg"), "err", ERR[d.error] || ERR.server);
+    }
+  }
+  $("fOpen").addEventListener("submit", (e) => { e.preventDefault(); show($("openMsg"), "", ""); $("fReg").classList.add("hidden"); open(false); });
+  $("fReg").addEventListener("submit", (e) => { e.preventDefault(); open(true); });
+  $("bOut").addEventListener("click", backToOpen);
+
+  $("fMail").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = await busy($("bMail"), () => call("set_email", { email: $("mMail").value.trim(), consent: $("mOk").checked }));
+    if (d.ok) { cur.device = d.device; render(); show($("devMsg"), "ok", "Merci, votre adresse e-mail est enregistrée."); }
+    else show($("mailMsg"), "err", ERR[d.error] || ERR.server);
+  });
+
+  // ----- Formulaire de playlist -----
+  function syncPinBox() {
+    const need = $("pLock").checked;
+    $("pinBox").classList.toggle("hidden", !need);
+    $("pPinLbl").textContent = cur && cur.device.has_pin ? "Votre code PIN (4 chiffres)" : "Choisissez un code PIN (4 chiffres)";
+  }
+  $("pLock").addEventListener("change", syncPinBox);
+  function openForm(p, pin) {
+    editing = p ? p.id : null; editPin = pin || ""; setMode("m3u");
+    ["xHost", "xUser", "xPass"].forEach((i) => { $(i).value = ""; });
+    $("fPlTitle").textContent = p ? "Modifier « " + p.name + " »" : "Nouvelle playlist";
+    $("pName").value = p ? p.name : ""; $("pUrl").value = p ? p.url : ""; $("pEpg").value = p ? (p.epg_url || "") : "";
+    $("pLock").checked = !!(p && p.locked); $("pPin").value = pin || "";
+    syncPinBox(); show($("plMsg"), "", "");
+    $("fPl").classList.remove("hidden"); $("bAdd").classList.add("hidden");
+    $("pName").focus();
+  }
+  function closeForm() { editing = null; editPin = ""; $("fPl").reset(); setMode("m3u"); $("fPl").classList.add("hidden"); $("pinBox").classList.add("hidden"); if (cur && cur.device) renderPlaylists(cur.device); }
+  $("bAdd").addEventListener("click", () => openForm(null));
+  $("bPlCancel").addEventListener("click", closeForm);
+
+  // Ligne de saisie du PIN sous une playlist verrouillée (modifier ou supprimer)
+  function askPin(row, action) {
+    row.querySelectorAll(".pinrow").forEach((x) => x.remove());
+    const div = document.createElement("div"); div.className = "pinrow";
+    div.innerHTML = '<span>Code PIN :</span><input class="mono" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••"><button class="btn small" type="button" data-pinok="1">Valider</button><button class="btn ghost small" type="button" data-pincancel="1">Annuler</button>';
+    row.appendChild(div); div.querySelector("input").focus();
+    div.dataset.action = action;
+  }
+  $("plList").addEventListener("click", async (e) => {
+    const t = e.target.closest("button"); if (!t) return;
+    const row = t.closest(".pl");
+    if (t.dataset.pincancel) { t.closest(".pinrow").remove(); return; }
+    if (t.dataset.pinok) {
+      const box = t.closest(".pinrow"), pin = box.querySelector("input").value.trim(), pid = row.dataset.pid;
+      if (!/^\d{4}$/.test(pin)) { show($("plMsg"), "err", ERR.pin_required); return; }
+      if (box.dataset.action === "edit") {
+        const d = await busy(t, () => call("playlist_reveal", { playlist_id: pid, pin }));
+        if (d.ok) openForm(d.playlist, pin); else show($("plMsg"), "err", ERR[d.error] || ERR.server);
+      } else {
+        const d = await busy(t, () => call("playlist_delete", { playlist_id: pid, pin }));
+        if (d.ok) { cur.device = d.device; render(); show($("plMsg"), "ok", "Playlist supprimée."); } else show($("plMsg"), "err", ERR[d.error] || ERR.server);
+      }
+      return;
+    }
+    const p = cur.device.playlists.find((x) => x.id === (t.dataset.edit || t.dataset.del)); if (!p) return;
+    if (t.dataset.edit) {
+      if (p.locked) return askPin(row, "edit");
+      const d = await busy(t, () => call("playlist_reveal", { playlist_id: p.id, pin: "" }));
+      if (d.ok) openForm(d.playlist, ""); else show($("plMsg"), "err", ERR[d.error] || ERR.server);
+      return;
+    }
+    if (t.dataset.del) {
+      if (p.locked) return askPin(row, "delete");
+      if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.classList.remove("ghost"); t.classList.add("rouge"); t.textContent = "Confirmer"; setTimeout(() => { if (t.isConnected) renderPlaylists(cur.device); }, 4000); return; }
+      const d = await busy(t, () => call("playlist_delete", { playlist_id: p.id }));
+      if (d.ok) { cur.device = d.device; render(); show($("plMsg"), "ok", "Playlist supprimée."); }
+      else show($("plMsg"), "err", ERR[d.error] || ERR.server);
+    }
+  });
+
+  let mode = "m3u";
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll("#pMode button").forEach((b) => { const on = b.dataset.m === m; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+    $("boxM3u").classList.toggle("hidden", m !== "m3u"); $("boxXt").classList.toggle("hidden", m !== "xt");
+  }
+  $("pMode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); });
+  // Xtream -> lien M3U + guide (le serveur ne garde que des liens)
+  function xtreamLinks() {
+    let host = $("xHost").value.trim().replace(/\/+$/, "");
+    const u = $("xUser").value.trim(), p = $("xPass").value.trim();
+    if (!host || !u || !p) return null;
+    if (!/^https?:\/\//i.test(host)) host = "http://" + host;
+    const q = "username=" + encodeURIComponent(u) + "&password=" + encodeURIComponent(p);
+    return { url: host + "/get.php?" + q + "&type=m3u_plus&output=ts", epg: host + "/xmltv.php?" + q };
+  }
+
+  $("fPl").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    let url = $("pUrl").value.trim(), epg = $("pEpg").value.trim();
+    if (mode === "xt") {
+      const x = xtreamLinks();
+      if (!x) { show($("plMsg"), "err", "Remplissez le serveur, l'utilisateur et le mot de passe Xtream."); return; }
+      url = x.url; epg = x.epg;
+    } else if (!url) { show($("plMsg"), "err", "Indiquez le lien M3U de votre playlist (ou choisissez « Accès Xtream »)."); return; }
+    const lock = $("pLock").checked, pin = $("pPin").value.trim();
+    if (lock && !/^\d{4}$/.test(pin)) { show($("plMsg"), "err", ERR.pin_required); return; }
+    const pinSend = lock ? pin : editPin; // déverrouiller une playlist verrouillée exige le PIN déjà validé
+    const d = await busy($("bPl"), () => call("playlist_save", { playlist_id: editing, name: $("pName").value, url, epg, locked: lock, pin: pinSend }));
+    if (d.ok) { const wasNew = !editing; cur.device = d.device; closeForm(); render(); show($("plMsg"), "ok", wasNew ? "Playlist ajoutée. Redémarrez notre application sur la télé pour la charger." : "Playlist modifiée."); }
+    else if (d.error === "not_found") { backToOpen(); show($("openMsg"), "err", ERR.not_found); }
+    else show($("plMsg"), "err", ERR[d.error] || ERR.server);
+  });
+
+  // Ouverture depuis le QR code de l'application (#id=…&key=…), puis on efface l'adresse
+  const h = new URLSearchParams(location.hash.slice(1));
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SS) || "null"); } catch (_) {}
+  if (h.get("id")) { $("oId").value = fmtId(h.get("id")); if (h.get("key")) $("oKey").value = h.get("key"); history.replaceState(null, "", location.pathname); }
+  else if (saved && saved.id && saved.key) { $("oId").value = saved.id; $("oKey").value = saved.key; }
+  if ($("oId").value && $("oKey").value) open(false);
+})();
+</script>
+</body>
+</html>

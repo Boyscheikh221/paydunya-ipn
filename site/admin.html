@@ -237,7 +237,9 @@
   #bContent { border-top-left-radius:0; border-top-right-radius:0; margin-top:0; }
   #bContent.drop { outline:3px dashed #F5A21B; }
   .bpreview { border:1px solid #dbe3ef; border-radius:10px; padding:16px 20px; background:#fff; font-size:16px; line-height:1.7; max-height:520px; overflow:auto; }
-  .bpreview img { max-width:100%; border-radius:10px; } .bpreview figure { margin:16px 0; } .bpreview figcaption { text-align:center; color:#6b7690; font-size:13px; }
+  .bpreview img { max-width:100%; border-radius:10px; } .bpreview figure { margin:16px 0; position:relative; width:fit-content; min-width:min(100%,300px); min-height:44px; max-width:100%; }
+  .imgtools { position:absolute; top:8px; right:8px; display:flex; gap:6px; opacity:0; transition:opacity .15s; } .bpreview figure:hover .imgtools, .bpreview figure:focus-within .imgtools { opacity:1; } @media (hover:none) { .imgtools { opacity:1; } }
+  .imgtools button { padding:6px 10px; font-size:13px; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,.25); } .bpreview figcaption { text-align:center; color:#6b7690; font-size:13px; }
   .bpreview h2 { color:#1E4FB8; } .bpreview code { background:#E8F1FC; padding:1px 5px; border-radius:4px; font-size:.9em; }
   .bpreview table { border-collapse:collapse; width:100%; font-size:14px; margin:12px 0; } .bpreview th, .bpreview td { border:1px solid #dbe3ef; padding:6px 10px; text-align:left; vertical-align:top; } .bpreview th { background:#E8F1FC; }
   .bpreview details.faq { border:1px solid #dbe3ef; border-radius:10px; padding:8px 14px; margin:8px 0; } .bpreview details.faq summary { font-weight:800; cursor:pointer; }
@@ -3502,6 +3504,52 @@ $("bContent").addEventListener("dragover", (e) => { if ([...e.dataTransfer.items
 $("bContent").addEventListener("dragleave", () => $("bContent").classList.remove("drop"));
 $("bContent").addEventListener("drop", (e) => { $("bContent").classList.remove("drop"); if (e.dataTransfer.files.length) { e.preventDefault(); edUpload(e.dataTransfer.files); } });
 $("bContent").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); edUpload(fs); } });
+// images de l'article : survoler l'image dans l'aperçu fait apparaître Modifier / Remplacer / Supprimer
+const IMG_RE = /^!\[([^\]]*)\]\(([^\s)"]+)(?:\s+"([^"]*)")?\)$/;
+function imgTools(li) {
+  const d = document.createElement("div"); d.className = "imgtools";
+  const b = (t, cls, fn) => { const x = document.createElement("button"); x.type = "button"; x.className = cls; x.textContent = t; x.addEventListener("click", (e) => { e.preventDefault(); fn(); }); return x; };
+  d.append(b("✏️ Modifier", "grey", () => edImgEdit(li)), b("🖼️ Remplacer", "grey", () => edImgReplace(li)), b("🗑 Supprimer", "red", () => edImgDelete(li)));
+  return d;
+}
+function edImgLine(li) { const L = $("bContent").value.split(/\r?\n/); const m = (L[li] || "").trim().match(IMG_RE); return m ? { L, m } : null; }
+function edImgWrite(L, li, alt, url, cap) {
+  const clean = (t) => String(t || "").replace(/[\[\]"]/g, "").replace(/\s+/g, " ").trim();
+  L[li] = "![" + clean(alt) + "](" + url + (clean(cap) ? ' "' + clean(cap) + '"' : "") + ")";
+  $("bContent").value = L.join("\n"); renderPreview();
+}
+async function edImgEdit(li) {
+  const x = edImgLine(li); if (!x) return toast("Image introuvable, rouvrez l'aperçu");
+  const [, alt, url, cap] = x.m;
+  const shown = cap != null ? cap : /#\d+x\d+$/.test(url) ? "" : alt; // anciens articles : la description servait de légende
+  const a = await uiPrompt("Description de l'image (texte alternatif, lu par Google et les personnes malvoyantes) :", alt); if (a == null) return;
+  const c = await uiPrompt("Légende affichée sous l'image (laissez vide pour aucune) :", shown); if (c == null) return;
+  edImgWrite(x.L, li, a, url, c);
+  $("bEdMsg").textContent = "Image modifiée ✔ (pensez à enregistrer l'article)";
+}
+async function edImgDelete(li) {
+  const x = edImgLine(li); if (!x) return toast("Image introuvable, rouvrez l'aperçu");
+  if (!await uiConfirm("Supprimer cette image de l'article ? (elle ne sera retirée du site qu'après l'enregistrement de l'article)")) return;
+  x.L.splice(li, 1); $("bContent").value = x.L.join("\n"); renderPreview();
+  $("bEdMsg").textContent = "Image supprimée ✔ (pensez à enregistrer l'article)";
+}
+function edImgReplace(li) {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+  inp.addEventListener("change", async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    if (f.size > 25 * 1048576) return toast("« " + f.name + " » est trop lourde (max 25 Mo)");
+    try {
+      $("bEdMsg").textContent = "Préparation de l'image…";
+      const j = await toWebp(f, 1200);
+      const { url, public_url } = await api({ action: "image_upload_url", filename: j.file.name });
+      await putFile(url, j.file, (p) => ($("bEdMsg").textContent = "Envoi de l'image… " + p + " %"));
+      const x = edImgLine(li); if (!x) return toast("Image introuvable, rouvrez l'aperçu");
+      edImgWrite(x.L, li, x.m[1], public_url + "#" + j.w + "x" + j.h, x.m[3] != null ? x.m[3] : /#\d+x\d+$/.test(x.m[2]) ? "" : x.m[1]);
+      $("bEdMsg").textContent = "Image remplacée ✔ " + j.w + " × " + j.h + " (pensez à enregistrer l'article)";
+    } catch (e) { $("bEdMsg").textContent = errMsg(e); }
+  });
+  inp.click();
+}
 // aperçu : même rendu que sur le site (texte sûr, pas de HTML)
 function renderPreview() {
   const box = $("bPreview"); box.replaceChildren();
@@ -3521,8 +3569,9 @@ function renderPreview() {
     for (const r of body.filter((l) => !isSep(l))) { const tr = mk("tr"); for (const c of cells(r)) { const td = mk("td"); td.append(inline(c)); tr.append(td); } t.append(tr); }
     (qa || box).append(t); rows = null; };
   // sous « Questions fréquentes », chaque ### devient une question ; son texte va dedans (comme sur le site)
-  for (const raw of $("bContent").value.split(/\r?\n/)) {
-    const line = raw.trim();
+  const srcLines = $("bContent").value.split(/\r?\n/);
+  for (let li = 0; li < srcLines.length; li++) {
+    const raw = srcLines[li]; const line = raw.trim();
     if (line.startsWith("|")) { (rows || (rows = [])).push(line); list = null; continue; }
     flushTable();
     if (line.startsWith("## ")) { faq = /questions?\s+fr[ée]quentes|^\s*faq\b/i.test(line.slice(3)); qa = null; }
@@ -3531,7 +3580,7 @@ function renderPreview() {
     if (ul || ol) { const t = ul ? "ul" : "ol"; if (!list || tag !== t) { list = mk(t); tag = t; (qa || box).append(list); } const li = mk("li"); li.append(inline(line.replace(/^([-*]|\d+[.)]) /, ""))); list.append(li); continue; }
     list = null; if (!line) continue;
     const img = line.match(/^!\[([^\]]*)\]\(([^\s)"]+)(?:\s+"([^"]*)")?\)$/);
-    if (img) { const fg = mk("figure"), i = mk("img"); i.src = img[2]; i.alt = img[1]; fg.append(i); const cap = img[3] != null ? img[3] : /#\d+x\d+$/.test(img[2]) ? "" : img[1]; /* anciens articles : la description servait de légende */ if (cap) fg.append(mk("figcaption", cap)); if (!img[1]) fg.append(Object.assign(mk("div", "⚠️ Image sans description (texte alternatif) : ajoutez-la entre les crochets [ ]"), { className: "small" })); (qa || box).append(fg); continue; }
+    if (img) { const fg = mk("figure"), i = mk("img"); i.src = img[2]; i.alt = img[1]; fg.append(i); const cap = img[3] != null ? img[3] : /#\d+x\d+$/.test(img[2]) ? "" : img[1]; /* anciens articles : la description servait de légende */ if (cap) fg.append(mk("figcaption", cap)); fg.append(imgTools(li)); if (!img[1]) fg.append(Object.assign(mk("div", "⚠️ Image sans description (texte alternatif) : ajoutez-la entre les crochets [ ]"), { className: "small" })); (qa || box).append(fg); continue; }
     if (/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(line)) { (qa || box).append(Object.assign(mk("div", "▶ Vidéo YouTube (affichée sur le site)"), { className: "video" })); continue; }
     let e;
     if (line === "---") e = mk("hr");

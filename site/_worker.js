@@ -125,19 +125,34 @@ const catsOf = (d) => {
   return { cats, bySlug: Object.fromEntries(cats.map((c) => [c.slug, c])), names: Object.fromEntries(cats.map((c) => [c.slug, c.name])) };
 };
 
-// lecture de la boutique (gardée 5 min en mémoire Cloudflare pour ne pas surcharger Supabase)
+// lecture de la boutique (gardée 5 min en mémoire Cloudflare pour ne pas surcharger Supabase).
+// Une copie « de secours » est gardée 2 jours : si Supabase est lent ou en panne quand Google passe,
+// on lui sert cette copie au lieu d'une page vide (une page vide = « page en double » pour Google).
+// Produit / article / rubrique inexistant ou caché : { not_found: true } (la page répond alors 404 aux robots).
+const NOT_FOUND = { not_found: true };
 async function api(payload) {
-  const key = new Request("https://cache.licenceoff.internal/" + enc(JSON.stringify(payload)));
+  const id = enc(JSON.stringify(payload));
+  const key = new Request("https://cache.licenceoff.internal/" + id);
+  const old = new Request("https://cache.licenceoff.internal/secours/" + id);
   const cache = typeof caches !== "undefined" ? caches.default : null;
   if (cache) { const hit = await cache.match(key).catch(() => null); if (hit) return hit.json(); }
-  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 2500);
-  try {
-    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: ctrl.signal });
-    if (!r.ok) return null;
-    const txt = await r.text();
-    if (cache) await cache.put(key, new Response(txt, { headers: { "content-type": "application/json", "cache-control": "max-age=300" } })).catch(() => {});
-    return JSON.parse(txt);
-  } finally { clearTimeout(t); }
+  const stale = async () => { const h = cache ? await cache.match(old).catch(() => null) : null; return h ? h.json() : null; };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: ctrl.signal });
+      if (r.status === 404) return NOT_FOUND;
+      if (!r.ok) continue;
+      const txt = await r.text();
+      const data = JSON.parse(txt);
+      if (cache) {
+        await cache.put(key, new Response(txt, { headers: { "content-type": "application/json", "cache-control": "max-age=300" } })).catch(() => {});
+        await cache.put(old, new Response(txt, { headers: { "content-type": "application/json", "cache-control": "max-age=172800" } })).catch(() => {});
+      }
+      return data;
+    } catch (_) { /* lent ou coupé : on réessaie une fois, puis la copie de secours */ } finally { clearTimeout(t); }
+  }
+  return stale();
 }
 
 // ce qu'on écrit dans la page : meta (titre, description, image), blocs HTML (#id => contenu), données structurées
@@ -145,7 +160,7 @@ async function renderFor(path) {
   let m = path.match(/^\/produit\/([^/]+)\/?$/);
   if (m) {
     const d = await api({ action: "product", slug: decodeURIComponent(m[1]) }); const p = d && d.product;
-    if (!p) return null;
+    if (!p) return d && d.not_found ? NOT_FOUND : null;
     const par = p.category_parent;
     const catPath = p.category ? U.category(p.category, par ? par.slug : null) : null;
     const cr = crumbs([["Accueil", "/"], ["Boutique", "/boutique"], ...(par ? [[par.name, U.category(par.slug)]] : []),
@@ -180,7 +195,7 @@ async function renderFor(path) {
   m = path.match(/^\/blog\/([^/]+)\/?$/);
   if (m && m[1] !== "rubrique") {
     const d = await api({ action: "post", slug: decodeURIComponent(m[1]) }); const p = d && d.post;
-    if (!p) return null;
+    if (!p) return d && d.not_found ? NOT_FOUND : null;
     const r = d.rubrique;
     const url = SITE + U.post(p.slug);
     const image = abs(p.cover_url) || ytThumb(p.cover_video);
@@ -202,7 +217,7 @@ async function renderFor(path) {
   m = path.match(/^\/page\/([^/]+)\/?$/);
   if (m) {
     const d = await api({ action: "page", slug: decodeURIComponent(m[1]) }); const p = d && d.page;
-    if (!p) return null;
+    if (!p) return d && d.not_found ? NOT_FOUND : null;
     const cr = crumbs([["Accueil", "/"], [p.title]]);
     return { meta: { type: "website", title: p.seo_title || p.title, description: cut(plain(p.seo_description) || plain(p.content) || p.title, 155), image: abs(p.image_url), url: SITE + U.page(p.slug) },
       blocks: { view: cr.html + `<h1>${esc(p.title)}</h1><div class="content">${richHtml(p.content)}</div>` }, ld: [cr.ld] };
@@ -223,12 +238,13 @@ async function renderFor(path) {
     const sm = path.match(/^\/categorie\/(.+?)\/?$/);
     const current = sm ? decodeURIComponent(sm[1].split("/").pop()) : "";
     const cat = current ? bySlug[current] : null;
-    if (current && !cat) return null;
+    if (current && !cat) return NOT_FOUND; // catégorie cachée, vide de produits visibles ou inexistante
     const parent = cat && cat.parent ? bySlug[cat.parent] : null;
     const inCat = new Set(cat ? [cat.slug, ...cats.filter((c) => c.parent === cat.slug).map((c) => c.slug)] : []);
     const list = listed(d.products).filter((p) => !cat || inCat.has(p.category)).sort((a, b) => (b.in_stock ? 1 : 0) - (a.in_stock ? 1 : 0));
     const cr = crumbs([["Accueil", "/"], ["Boutique", "/boutique"], ...(parent ? [[parent.name, U.category(parent.slug)]] : []), ...(cat ? [[cat.name]] : [])].map((x, i, arr) => (i === arr.length - 1 ? [x[0]] : x)));
     const url = SITE + (cat ? U.category(cat.slug, cat.parent) : "/boutique");
+    if (cat && !list.length) return NOT_FOUND; // catégorie sans produit en ligne : rien à indexer
     const mains = cats.filter((c) => !c.parent);
     return {
       meta: { type: "website", title: cat ? cat.name : "Boutique", description: cut(cat ? cat.description || cat.name + " : achat en ligne, livraison rapide au Sénégal." : "Tous nos produits : licences Windows, Microsoft Office, logiciels et solutions PC. Livraison rapide au Sénégal.", 155), url },
@@ -242,7 +258,8 @@ async function renderFor(path) {
   if (/^\/blog(?:\/rubrique\/[^/]+)?\/?$/.test(path)) {
     const rm = path.match(/^\/blog\/rubrique\/([^/]+)/);
     const d = await api({ action: "posts", rubrique: rm ? decodeURIComponent(rm[1]) : undefined, sort: "recent" });
-    if (!d || !d.posts || d.not_found) return null;
+    if (d && d.not_found) return NOT_FOUND;
+    if (!d || !d.posts) return null;
     const r = d.rubrique;
     const cr = crumbs([["Accueil", "/"], ["Blog", "/blog"], ...(r && r.parent ? [[r.parent.name, U.rubrique(r.parent.slug)]] : []), ...(r ? [[r.name]] : [])].map((x, i, arr) => (i === arr.length - 1 ? [x[0]] : x)));
     const blocks = { crumbs: cr.html,
@@ -265,15 +282,15 @@ async function renderFor(path) {
   if (m) {
     const slug = decodeURIComponent(m[1]);
     const d = await api({ action: "service", slug }); const p = d && d.service;
-    if (!p) return null;
-    return { type: "service", title: p.seo_title || p.title, description: cut(plain(p.seo_description || p.short || p.content || p.title), 155),
-      image: abs(p.image_url), url: SITE + "/services/" + encodeURIComponent(p.slug) };
+    if (!p) return d && d.not_found ? NOT_FOUND : null;
+    return { meta: { type: "website", title: p.seo_title || p.title, description: cut(plain(p.seo_description || p.short || p.content || p.title), 155),
+      image: abs(p.image_url), url: SITE + "/services/" + encodeURIComponent(p.slug) } };
   }
   m = path.match(/^\/ressources\/([^/]+)\/?$/);
   if (m) {
     const slug = decodeURIComponent(m[1]);
     const d = await api({ action: "resource", slug }); const p = d && d.resource;
-    if (!p) return null;
+    if (!p) return d && d.not_found ? NOT_FOUND : null;
     return { meta: { type: "website", title: p.seo_title || p.title + " — ressource gratuite", description: cut(plain(p.seo_description || p.short || p.content || p.title), 155),
       image: abs(p.image_url), url: SITE + "/ressources/" + encodeURIComponent(p.slug) } };
   }
@@ -354,7 +371,7 @@ async function sitemapXml() {
   if (!/<urlset[\s\S]*<\/urlset>/.test(xml) || !xml.includes("<loc>")) return null;
   const extra = ["/confidentialite"].filter((u) => !xml.includes(`<loc>${SITE}${u}</loc>`));
   if (extra.length) xml = xml.replace("</urlset>", extra.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join("\n") + "\n</urlset>");
-  xml = xml.replace(/<url>(?:(?!<\/url>)[\s\S])*?\/tv-test[\s\S]*?<\/url>\s*/g, ""); // page privée : jamais dans le plan du site
+  xml = xml.replace(/<url>(?:(?!<\/url>)[\s\S])*?\/(?:tv-test|appareil)[\s\S]*?<\/url>\s*/g, ""); // page privée : jamais dans le plan du site
   return xml;
 }
 
@@ -364,6 +381,9 @@ export default {
       const url = new URL(request.url);
       const path = url.pathname;
       if (MOVED[path.replace(/\/$/, "")]) return Response.redirect(url.origin + MOVED[path.replace(/\/$/, "")] + url.search, 301);
+      // adresses « dossier » sans nom (Google les essaie en remontant l'adresse) : vers la vraie page
+      if (/^\/blog\/rubrique\/?$/.test(path)) return Response.redirect(SITE + "/blog", 301);
+      if (/^\/(?:produit|categorie)\/$/.test(path) || path === "/produit") return Response.redirect(SITE + "/boutique", 301);
       // favicon.ico : Cloudflare l'envoie sans type ; Google a besoin d'un vrai type d'image pour afficher le logo
       if (path === "/favicon.ico") {
         const r = await env.ASSETS.fetch(request);
@@ -371,8 +391,9 @@ export default {
         const h = new Headers(r.headers); h.set("content-type", "image/x-icon");
         return new Response(r.body, { status: r.status, headers: h });
       }
-      // /tv-test : page privée (test). Jamais indexée, jamais en cache, aucune adresse de provenance transmise.
-      if (/^\/tv-test(?:\.html)?\/?$/.test(path)) {
+      // /tv-test : page privée (test). /appareil : page client de notre application TV (publique, sans compte).
+      // Jamais indexées pour l'instant, jamais en cache, aucune adresse de provenance transmise.
+      if (/^\/(?:tv-test|appareil)(?:\.html)?\/?$/.test(path)) {
         const r = await env.ASSETS.fetch(request);
         const h = new Headers(r.headers);
         h.set("x-robots-tag", "noindex, nofollow, noarchive"); h.set("cache-control", "no-store"); h.set("referrer-policy", "no-referrer");
@@ -400,7 +421,20 @@ export default {
       const page = await res.text();
       const info = await renderFor(path).catch(() => null);
       const h = new Headers(res.headers); h.delete("content-length"); h.set("content-type", "text/html; charset=utf-8"); h.append("vary", "user-agent");
-      if (!info) return new Response(page, { status: 200, headers: h });
+      // produit caché ou supprimé, catégorie vide, rubrique inconnue : 404 + noindex pour les robots
+      // (les visiteurs, eux, gardent la page normale qui affiche « introuvable »)
+      if (info === NOT_FOUND) {
+        h.set("x-robots-tag", "noindex");
+        const nf = await env.ASSETS.fetch(new Request(url.origin + "/404")).then((r) => (r.ok ? r.text() : page)).catch(() => page);
+        return new Response(nf, { status: 404, headers: h });
+      }
+      // Supabase injoignable : on donne quand même à Google l'adresse officielle de la page,
+      // sinon toutes les fiches se ressemblent et Google les classe « en double »
+      if (!info) {
+        const clean = SITE + (path.replace(/\/+$/, "") || "/");
+        const withCanon = page.replace(/<link\s+rel="canonical"[^>]*>\s*/gi, "").replace(/<\/head>/i, `<link rel="canonical" href="${esc(clean)}">\n</head>`);
+        return new Response(withCanon, { status: 200, headers: h });
+      }
       const html = await fill(page, info).catch(() => page);
       return new Response(html, { status: 200, headers: h });
     } catch (_) {
