@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Donnez votre avis — licenceoff.com</title>
+<meta name="description" content="Donnez-nous votre avis sur notre application TV en quelques secondes.">
+<link rel="icon" href="/img/profil-48.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap">
+<style>
+  :root { --nuit:#102A43; --bleu:#1F5FBF; --orange:#F59E0B; --creme:#F4EFE6; --vert:#15803D; --rouge:#B91C1C; --gris:#5B6B7D; --ligne:#E3DCCF; --blanc:#fff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { font-family:"Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--creme); color:var(--nuit); font-size:15px; line-height:1.5; }
+  .hidden { display:none !important; }
+  button, input { font-family:inherit; font-size:16px; }
+  a { color:var(--bleu); }
+  header.top { background:var(--nuit); }
+  header.top .in { max-width:760px; margin:0 auto; padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .logo { font-size:24px; font-weight:900; letter-spacing:-.5px; text-decoration:none; }
+  .logo .a, .logo .c { color:#fff; } .logo .b { color:var(--orange); } .logo .c { font-size:.55em; font-weight:800; letter-spacing:0; }
+  header.top .tag { background:rgba(245,158,11,.18); color:var(--orange); border:1px solid rgba(245,158,11,.45); border-radius:99px; padding:2px 10px; font-size:12px; font-weight:800; }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 40px; display:flex; flex-direction:column; gap:16px; }
+  h1 { font-size:24px; line-height:1.2; margin:4px 0 4px; }
+  h2 { font-size:18px; margin:0 0 4px; display:flex; align-items:center; gap:10px; }
+  h2 .n { display:inline-flex; width:28px; height:28px; border-radius:50%; background:var(--bleu); color:#fff; align-items:center; justify-content:center; font-size:14px; flex:none; }
+  .lead { color:var(--gris); margin:0; }
+  .sub { color:var(--gris); font-size:14px; margin:0 0 6px; }
+  .card { background:var(--blanc); border-radius:16px; padding:20px; box-shadow:0 6px 24px rgba(16,42,67,.06); border:1px solid var(--ligne); }
+  label { display:block; font-weight:700; font-size:14px; margin:14px 0 5px; }
+  label .opt { color:var(--gris); font-weight:600; }
+  input { width:100%; padding:12px; border:1px solid #CFC6B6; border-radius:10px; background:#fff; color:var(--nuit); }
+  input:focus { outline:3px solid rgba(31,95,191,.25); border-color:var(--bleu); }
+  .mono { font-family:ui-monospace,Consolas,"Cascadia Mono",monospace; letter-spacing:.4px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:10px; padding:12px 18px; font-weight:800; cursor:pointer; background:var(--bleu); color:#fff; min-height:46px; text-decoration:none; }
+  .btn:hover { filter:brightness(1.06); }
+  .btn:disabled { opacity:.6; cursor:wait; }
+  .btn.orange { background:var(--orange); color:var(--nuit); }
+  .btn.ghost { background:#fff; color:var(--nuit); border:1px solid #CFC6B6; }
+  .btn.full { width:100%; margin-top:18px; }
+  .btn.small { padding:7px 12px; min-height:38px; font-size:14px; }
+  .msg { margin-top:12px; padding:11px 13px; border-radius:10px; font-size:14px; font-weight:600; }
+  .msg.err { background:#FDECEC; color:var(--rouge); }
+  .msg.ok { background:#E8F5EC; color:var(--vert); }
+  .msg.info { background:#EEF3FC; color:var(--nuit); }
+  .how { margin:10px 0 0; padding-left:20px; color:var(--gris); font-size:14px; }
+  .how li { margin:3px 0; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width:520px) { .two { grid-template-columns:1fr; } h1 { font-size:21px; } }
+  details.xt { margin-top:10px; border:1px dashed #CFC6B6; border-radius:10px; padding:9px 11px; background:#FBF8F2; }
+  details.xt summary { cursor:pointer; font-weight:700; font-size:14px; color:var(--bleu); }
+  .state { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .state .id { font-weight:900; font-size:18px; }
+  .badge { display:inline-block; border-radius:99px; padding:3px 12px; font-size:13px; font-weight:800; }
+  .badge.trial { background:#FEF3DC; color:#92590A; }
+  .badge.active { background:#E3F3E8; color:var(--vert); }
+  .badge.expired { background:#FBE4E4; color:var(--rouge); }
+  .state .exp { color:var(--gris); font-size:14px; font-weight:600; }
+  .state .out { margin-left:auto; }
+  .note { font-size:13px; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:12px; padding:12px 14px; }
+  footer { text-align:center; padding:4px 16px 30px; color:var(--gris); font-size:13px; font-weight:600; }
+  footer a { color:var(--gris); }
+
+  .pl { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--ligne); }
+  .pl:first-of-type { border-top:0; }
+  .pl .nm { font-weight:800; }
+  .pl .host { color:var(--gris); font-size:13px; word-break:break-all; }
+  .pl .btns { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .btn.rouge { background:var(--rouge); }
+  .count { margin-left:auto; font-size:13px; font-weight:800; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:99px; padding:2px 10px; }
+  .price { font-size:26px; font-weight:900; }
+  .price small { font-size:14px; font-weight:700; color:var(--gris); }
+  .lic { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .lic .btn { flex:1; min-width:220px; }
+
+  .pl { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--ligne); flex-wrap:wrap; }
+  .pl:first-of-type { border-top:0; }
+  .pl .nm { font-weight:800; }
+  .pl .host { color:var(--gris); font-size:13px; word-break:break-all; }
+  .pl .btns { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .pl .pinrow { flex-basis:100%; display:flex; gap:8px; align-items:center; background:#FBF8F2; border:1px solid var(--ligne); border-radius:10px; padding:8px; }
+  .pl .pinrow input { max-width:150px; padding:8px 10px; text-align:center; letter-spacing:6px; }
+  .btn.rouge { background:var(--rouge); }
+  .count { margin-left:auto; font-size:13px; font-weight:800; color:var(--gris); background:#FBF8F2; border:1px solid var(--ligne); border-radius:99px; padding:2px 10px; }
+  .price { font-size:26px; font-weight:900; }
+  .price small { font-size:14px; font-weight:700; color:var(--gris); }
+  .lic { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .lic .btn { flex:1; min-width:220px; }
+  .chk { display:flex; gap:10px; align-items:flex-start; margin-top:14px; font-weight:600; font-size:14px; }
+  .chk input { width:20px; height:20px; margin-top:2px; flex:none; }
+  .chk label { margin:0; font-weight:600; font-size:14px; }
+  .lock { color:var(--orange); }
+  .seg { display:flex; gap:4px; background:#EFE9DC; border-radius:12px; padding:4px; margin-top:14px; }
+  .seg button { flex:1; border:0; background:transparent; border-radius:9px; padding:10px; font-weight:800; font-size:15px; color:var(--gris); cursor:pointer; min-height:44px; }
+  .seg button.on { background:#fff; color:var(--nuit); box-shadow:0 1px 4px rgba(16,42,67,.15); }
+
+  textarea { width:100%; padding:12px; border:1px solid #CFC6B6; border-radius:10px; background:#fff; color:var(--nuit); font-family:inherit; font-size:16px; min-height:110px; resize:vertical; }
+  textarea:focus { outline:3px solid rgba(31,95,191,.25); border-color:var(--bleu); }
+  .stars { display:flex; flex-direction:row-reverse; justify-content:flex-end; gap:2px; border:0; padding:0; margin:6px 0 0; }
+  .stars input { position:absolute; opacity:0; width:1px; height:1px; }
+  .stars label { margin:0; font-size:44px; line-height:1; cursor:pointer; color:#D6CDBB; padding:2px 4px; min-width:48px; min-height:48px; text-align:center; }
+  .stars input:checked ~ label, .stars label:hover, .stars label:hover ~ label { color:var(--orange); }
+  .stars input:focus-visible + label { outline:3px solid rgba(31,95,191,.4); border-radius:8px; }
+  .trap { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+  .done { text-align:center; padding:10px 0; }
+  .done .big { font-size:54px; line-height:1; }
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="logo" href="/"><span class="a">licence</span><span class="b">off</span><span class="c">.com</span></a>
+  <span class="tag">Application TV</span>
+</div></header>
+
+<main>
+  <div>
+    <h1>Votre avis nous intéresse</h1>
+    <p class="lead">Quelques secondes suffisent. Votre avis nous aide à améliorer notre application.</p>
+  </div>
+
+  <section class="card" id="vueForm">
+    <form id="f" novalidate>
+      <fieldset class="stars" id="stars" aria-label="Votre note sur 5">
+        <input type="radio" name="r" id="r5" value="5"><label for="r5" title="5 sur 5">★</label>
+        <input type="radio" name="r" id="r4" value="4"><label for="r4" title="4 sur 5">★</label>
+        <input type="radio" name="r" id="r3" value="3"><label for="r3" title="3 sur 5">★</label>
+        <input type="radio" name="r" id="r2" value="2"><label for="r2" title="2 sur 5">★</label>
+        <input type="radio" name="r" id="r1" value="1"><label for="r1" title="1 sur 5">★</label>
+      </fieldset>
+      <label for="cm">Votre commentaire <span class="opt">(facultatif)</span></label>
+      <textarea id="cm" maxlength="1000" placeholder="Ce que vous aimez, ce que nous pouvons améliorer…"></textarea>
+      <label for="nm">Votre prénom <span class="opt">(facultatif)</span></label>
+      <input id="nm" maxlength="40" autocomplete="given-name" placeholder="Prénom">
+      <div class="trap" aria-hidden="true"><label for="web">Ne pas remplir</label><input id="web" tabindex="-1" autocomplete="off"></div>
+      <p class="sub" style="margin:12px 0 0;font-size:13px">Votre avis est relu par nos soins avant d'être éventuellement publié. Nous conservons l'identifiant de votre appareil pour limiter les abus. <a href="/confidentialite">Confidentialité</a></p>
+      <div class="msg err hidden" id="err" role="alert"></div>
+      <button class="btn orange full" id="go" type="submit">Envoyer mon avis</button>
+    </form>
+  </section>
+
+  <section class="card done hidden" id="vueOk" role="status">
+    <div class="big">🙏</div>
+    <h2 style="justify-content:center;margin-top:8px">Merci pour votre avis !</h2>
+    <p class="lead">Nous l'avons bien reçu. Il nous aide à améliorer notre application.</p>
+    <p style="margin-top:16px"><a class="btn ghost" href="/">Découvrir licenceoff.com</a></p>
+  </section>
+</main>
+
+<footer>Solutions numériques rapides et fiables · <a href="/">licenceoff.com</a> · <a href="/confidentialite">Confidentialité</a></footer>
+
+<script>
+(() => {
+  const API = "https://vnzpxfoeiixiqxkhdnik.supabase.co/functions/v1/tv-client";
+  const $ = (id) => document.getElementById(id);
+  // L'identifiant de l'appareil vient du QR code (/avis?device_id=…). Facultatif : la page marche sans.
+  let dev = "";
+  try { dev = (new URLSearchParams(location.search).get("device_id") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40); } catch (_) {}
+  const msg = (t) => { const e = $("err"); e.textContent = t || ""; e.classList.toggle("hidden", !t); };
+  $("f").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); msg("");
+    const sel = document.querySelector('input[name="r"]:checked');
+    if (!sel) { msg("Choisissez une note de 1 à 5 étoiles."); return; }
+    const btn = $("go"); btn.disabled = true;
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "review", device_id: dev, rating: Number(sel.value), comment: $("cm").value, name: $("nm").value, website: $("web").value }) });
+      const d = await r.json().catch(() => ({}));
+      if (d && d.ok) { $("vueForm").classList.add("hidden"); $("vueOk").classList.remove("hidden"); window.scrollTo(0, 0); return; }
+      msg(d && d.error === "trop_d_avis" ? "Nous avons déjà reçu votre avis aujourd'hui. Merci !" : "Nous n'avons pas pu envoyer votre avis. Réessayez dans un instant.");
+    } catch (_) { msg("Connexion impossible. Vérifiez votre réseau et réessayez."); }
+    btn.disabled = false;
+  });
+})();
+</script>
+</body>
+</html>

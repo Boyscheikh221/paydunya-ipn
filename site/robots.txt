@@ -4,6 +4,7 @@ Disallow: /dl
 Disallow: /panier
 Disallow: /commande
 Disallow: /tv-test
+Disallow: /avis
 
 Sitemap: https://www.licenceoff.com/sitemap.xml
 Sitemap: https://vnzpxfoeiixiqxkhdnik.supabase.co/functions/v1/boutique?sitemap=1

@@ -61,6 +61,11 @@ Deno.serve(async (req) => {
       rpc = "tv_client_playlist_delete";
       args = { p_ip: ip, p_device_id: id, p_device_key: key, p_playlist_id: pid, p_pin: pin };
       break;
+    case "review": // avis laissé depuis le QR code /avis?device_id=… (publié seulement après validation dans l'admin)
+      if (str(b.website, 100)) return json({ ok: true }); // champ piège pour les robots
+      rpc = "app_review_submit";
+      args = { p_ip: ip, p_device_id: id, p_rating: Math.round(Number(b.rating)), p_name: str(b.name, 40), p_comment: str(b.comment, 1000) };
+      break;
     default:
       return json({ ok: false, error: "bad_input" }, 400);
   }

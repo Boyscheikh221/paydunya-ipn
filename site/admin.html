@@ -1000,6 +1000,11 @@
         <div class="bar"><select id="rvFilter"><option value="pending">À valider</option><option value="approved">Publiés</option><option value="hidden">Masqués</option><option value="">Tous</option></select></div>
         <div id="rvList"></div>
       </div>
+      <h2 style="margin-top:22px">📺 Avis sur notre application TV</h2>
+      <div class="box">
+        <p class="small" style="margin-top:0">Avis laissés depuis le QR code de l'application (page /avis). Même filtre que ci-dessus.</p>
+        <div id="arList"></div>
+      </div>
     </section>
 
     <section id="tab-promos" class="hidden">
@@ -4086,7 +4091,12 @@ function shipInfo(o) {
 
 // ---------- avis clients ----------
 let reviews = [];
-async function loadReviews() { reviews = (await api({ action: "reviews_list" })).rows; renderReviews(); }
+let appReviews = [];
+async function loadReviews() {
+  reviews = (await api({ action: "reviews_list" })).rows;
+  appReviews = (await api({ action: "app_reviews_list" }).catch(() => ({ rows: [] }))).rows || [];
+  renderReviews();
+}
 function renderReviews() {
   const f = $("rvFilter").value, list = reviews.filter((r) => !f || r.status === f);
   const pend = reviews.filter((r) => r.status === "pending").length;
@@ -4108,6 +4118,22 @@ function renderReviews() {
     return b;
   }));
   if (!list.length) $("rvList").append(el("p", "Aucun avis ici.", "small"));
+  const alist = appReviews.filter((r) => !f || r.status === f);
+  $("arList").replaceChildren(...alist.map((r) => {
+    const b = el("div", null, "box"); b.style.cssText = "margin:10px 0";
+    b.append(el("strong", "★".repeat(r.rating) + "☆".repeat(5 - r.rating)), " ", el("span", ST_RV[r.status] || r.status, "small"), el("br"),
+      el("span", (r.name || "Anonyme") + " · " + dt(r.created_at) + (r.device_id ? " · appareil " + r.device_id : ""), "small"));
+    if (r.comment) b.append(el("p", r.comment));
+    const rep = el("textarea"); rep.rows = 2; rep.placeholder = "Votre réponse (facultatif)"; rep.value = r.reply || "";
+    b.append(rep, el("br"));
+    const set = (status) => async () => { await api({ action: "app_review_set", id: r.id, status, reply: rep.value }); toast("Avis mis à jour ✔"); loadReviews(); };
+    if (r.status !== "approved") b.append(btn("✅ Publier", "green", set("approved")), " ");
+    if (r.status !== "hidden") b.append(btn("🙈 Masquer", "grey", set("hidden")), " ");
+    b.append(btn("💬 Enregistrer la réponse", "grey", set(r.status)), " ",
+      btn("Supprimer", "red", async () => { if (await uiConfirm("Supprimer définitivement cet avis ?")) { await api({ action: "app_review_delete", id: r.id }); loadReviews(); } }));
+    return b;
+  }));
+  if (!alist.length) $("arList").append(el("p", "Aucun avis ici.", "small"));
 }
 $("rvFilter").addEventListener("change", renderReviews);
 

@@ -2073,6 +2073,25 @@ Deno.serve(async (req) => {
         if (error) return json({ error: error.message }, 500);
         return json({ ok: true });
       }
+      case "app_reviews_list": { // avis venus du QR code de l'application (SQL 83)
+        const { data, error } = await db.from("app_reviews").select("id, device_id, name, rating, comment, reply, status, created_at")
+          .order("created_at", { ascending: false }).limit(300);
+        if (error) return json({ error: error.message }, 500);
+        return json({ rows: data });
+      }
+      case "app_review_set": {
+        const patch: Record<string, unknown> = {};
+        if (["pending", "approved", "hidden"].includes(body.status)) patch.status = body.status;
+        if (body.reply !== undefined) patch.reply = str(body.reply, 1000) || null;
+        const { error } = await db.from("app_reviews").update(patch).eq("id", body.id);
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true });
+      }
+      case "app_review_delete": {
+        const { error } = await db.from("app_reviews").delete().eq("id", body.id);
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true });
+      }
       case "review_delete": {
         const { error } = await db.from("product_reviews").delete().eq("id", body.id);
         if (error) return json({ error: error.message }, 500);
