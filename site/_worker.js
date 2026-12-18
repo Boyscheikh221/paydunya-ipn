@@ -400,6 +400,15 @@ export default {
         h.set("x-frame-options", "DENY");
         return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
       }
+      // /app : adresse courte et fixe qui télécharge toujours la dernière version de notre application TV (pratique pour Downloader)
+      if (/^\/app\/?$/.test(path) && (request.method === "GET" || request.method === "HEAD")) {
+        try {
+          const r = await fetch("https://vnzpxfoeiixiqxkhdnik.supabase.co/functions/v1/tv-client", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "latest_apk" }) });
+          const d = await r.json();
+          if (d && d.ok && /^https:\/\/\S+$/.test(d.url)) return new Response(null, { status: 302, headers: { location: d.url, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+        } catch (_) { /* repli ci-dessous */ }
+        return new Response("Application momentanément indisponible. Réessayez dans un instant.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      }
       if (path === "/llms.txt" && request.method === "GET") {
         const txt = await llmsTxt().catch(() => null);
         if (!txt) return env.ASSETS.fetch(request); // secours : le fichier llms.txt fixe

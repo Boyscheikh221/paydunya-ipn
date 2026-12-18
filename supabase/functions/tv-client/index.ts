@@ -61,6 +61,13 @@ Deno.serve(async (req) => {
       rpc = "tv_client_playlist_delete";
       args = { p_ip: ip, p_device_id: id, p_device_key: key, p_playlist_id: pid, p_pin: pin };
       break;
+    case "latest_apk": { // adresse de la dernière version de l'application (utilisée par licenceoff.com/app)
+      const { data: rel } = await db.rpc("get_latest_app_release");
+      const row = Array.isArray(rel) ? rel[0] : rel;
+      const url = String(row?.apk_url ?? "");
+      if (!/^https:\/\/\S+$/.test(url)) return json({ ok: false, error: "none" }, 404);
+      return json({ ok: true, url, version: row?.version_name ?? null });
+    }
     case "review": // avis laissé depuis le QR code /avis?device_id=… (publié seulement après validation dans l'admin)
       if (str(b.website, 100)) return json({ ok: true }); // champ piège pour les robots
       rpc = "app_review_submit";
